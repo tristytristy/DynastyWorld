@@ -6,12 +6,20 @@ import { getApiKey } from './settings';
  * every generator (feed, replies, comments, paper, pod) shares the same
  * model, streaming, and JSON-extraction behavior.
  *
- * Model: claude-opus-5 with adaptive thinking — the writing is creative but
- * must stay strictly factual to the week's data, which benefits from letting
- * the model think when the slate is complicated.
+ * Model: claude-opus-5-5 (user switch, 2026-11-26 — ~20% cheaper than Opus 5)
+ * with adaptive thinking — the writing is creative but must stay strictly
+ * factual to the week's data, which benefits from letting the model think
+ * when the slate is complicated. Thinking is always on for this model; depth
+ * is set with `effort`, whose default here is medium.
+ *
+ * Server-side refusal fallback ("default"): if a safety classifier wrongly
+ * declines a request — a football article is not what it's looking for, but
+ * false positives happen — the API re-runs it on a fallback model inside the
+ * same call instead of the Net dropping to the offline engine.
  */
 
-const MODEL = 'claude-opus-5';
+const MODEL = 'claude-opus-5-5';
+const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 /**
  * THINKING SHARES max_tokens WITH THE ANSWER (user report, 2026-11-26: the
@@ -65,7 +73,7 @@ export async function generateJson<T>(
   // 3-minute ceiling: a stalled request must fail into the offline engine,
   // never leave the renderer spinning on "typing..." forever.
   const client = new Anthropic({ apiKey, timeout: 180_000, maxRetries: 1 });
-  const imageBlocks: Anthropic.ImageBlockParam[] = [];
+  const imageBlocks: Anthropic.Beta.Messages.BetaImageBlockParam[] = [];
   // Filmstrip cap: the API takes up to 100 images/request, but past 20 a
   // stricter per-image size limit kicks in (docs, 2026-09) - 16 frames at
   // 640px is a real watch of a highlight while staying well clear of both.
@@ -78,9 +86,11 @@ export async function generateJson<T>(
     });
   }
 
-  const attempt = async (budget: number, level: NetEffort): Promise<{ payload: T | null; message: Anthropic.Message }> => {
-    const stream = client.messages.stream({
+  const attempt = async (budget: number, level: NetEffort): Promise<{ payload: T | null; message: Anthropic.Beta.Messages.BetaMessage }> => {
+    const stream = client.beta.messages.stream({
       model: MODEL,
+      betas: [FALLBACK_BETA],
+      fallbacks: 'default',
       max_tokens: budget,
       thinking: { type: 'adaptive' },
       output_config: { effort: level },
@@ -94,7 +104,7 @@ export async function generateJson<T>(
     });
     const message = await stream.finalMessage();
     const text = message.content
-      .filter((block): block is Anthropic.TextBlock => block.type === 'text')
+      .filter((block): block is Anthropic.Beta.Messages.BetaTextBlock => block.type === 'text')
       .map((block) => block.text)
       .join('');
     return { payload: parseJsonPayload<T>(text), message };
@@ -104,6 +114,7 @@ export async function generateJson<T>(
     const budget = Math.min(MAX_REQUEST_TOKENS, maxTokens + THINKING_HEADROOM);
     let { payload, message } = await attempt(budget, effort);
     if (message.stop_reason === 'refusal') {
+      // With fallbacks on, a refusal here means the fallback model declined too.
       throw new NetClaudeError('Claude declined this request (a safety filter flagged it) — try rewording it.');
     }
     // Ran out of room before finishing the JSON: one retry with the full
