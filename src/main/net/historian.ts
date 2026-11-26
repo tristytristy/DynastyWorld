@@ -292,7 +292,9 @@ export async function askHistorian(dynastyId: string, question: string): Promise
     const out = await generateJson<{ headline: string; body: string }>(
       HISTORIAN_SYSTEM,
       `QUESTION FROM THE OWNER OF THIS DYNASTY:\n${trimmed}\n\n${tube}\n\nTHE ARCHIVE:\n${pack}${boxScores}${realHistoryAnalysisNote(Math.min(...seasons.map((s) => s.seasonYear)))}`,
-      9000,
+      12000, // a long-form article; thinking room is added on top
+      [],
+      'high', // research across the whole archive is where deep thinking pays
     );
     if (!out.headline || !out.body) throw new NetClaudeError('Malformed article.');
     // Cross-season answers hang off the newest season row purely because the

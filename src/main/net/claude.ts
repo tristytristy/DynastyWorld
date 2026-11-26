@@ -13,11 +13,37 @@ import { getApiKey } from './settings';
 
 const MODEL = 'claude-opus-5';
 
+/**
+ * THINKING SHARES max_tokens WITH THE ANSWER (user report, 2026-11-26: the
+ * Shows and the Historian failed every time with "no JSON"). Callers pass the
+ * size of the written reply they expect, but adaptive thinking spends from
+ * the same budget — a 1,400-token Show or a 9,000-token Historian article
+ * over a huge archive could think until the cap and return no text at all.
+ * So the request budget is the caller's reply size PLUS generous thinking
+ * room. Streaming keeps a large cap safe from HTTP timeouts, and only tokens
+ * actually generated are billed.
+ */
+const THINKING_HEADROOM = 24_000;
+const MAX_REQUEST_TOKENS = 64_000;
+
+export type NetEffort = 'low' | 'medium' | 'high';
+
 export function hasLiveEngine(): boolean {
   return getApiKey().length > 0;
 }
 
 export class NetClaudeError extends Error {}
+
+function parseJsonPayload<T>(text: string): T | null {
+  // The prompts ask for bare JSON; tolerate a model that wraps it anyway.
+  const match = text.match(/[[{][\s\S]*[\]}]/);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[0]) as T;
+  } catch {
+    return null; // cut off mid-object — treated like no JSON
+  }
+}
 
 /**
  * Runs one generation call and returns the parsed JSON payload the prompt
@@ -27,9 +53,12 @@ export class NetClaudeError extends Error {}
 export async function generateJson<T>(
   system: string,
   user: string,
+  /** Size of the written reply the caller expects; thinking room is added on top. */
   maxTokens = 4000,
   /** data: URLs of stills — lets the model actually SEE a clip's frames. */
   images: string[] = [],
+  /** How hard to think. Net writing is fine at medium; deep research can ask for high. */
+  effort: NetEffort = 'medium',
 ): Promise<T> {
   const apiKey = getApiKey();
   if (!apiKey) throw new NetClaudeError('No API key configured.');
@@ -48,11 +77,13 @@ export async function generateJson<T>(
       source: { type: 'base64', media_type: match[1] as 'image/jpeg' | 'image/png' | 'image/webp', data: match[2] },
     });
   }
-  try {
+
+  const attempt = async (budget: number, level: NetEffort): Promise<{ payload: T | null; message: Anthropic.Message }> => {
     const stream = client.messages.stream({
       model: MODEL,
-      max_tokens: maxTokens,
+      max_tokens: budget,
       thinking: { type: 'adaptive' },
+      output_config: { effort: level },
       system,
       messages: [
         {
@@ -66,10 +97,30 @@ export async function generateJson<T>(
       .filter((block): block is Anthropic.TextBlock => block.type === 'text')
       .map((block) => block.text)
       .join('');
-    // The prompts ask for bare JSON; tolerate a model that wraps it anyway.
-    const match = text.match(/[[{][\s\S]*[\]}]/);
-    if (!match) throw new NetClaudeError('Model output contained no JSON.');
-    return JSON.parse(match[0]) as T;
+    return { payload: parseJsonPayload<T>(text), message };
+  };
+
+  try {
+    const budget = Math.min(MAX_REQUEST_TOKENS, maxTokens + THINKING_HEADROOM);
+    let { payload, message } = await attempt(budget, effort);
+    if (message.stop_reason === 'refusal') {
+      throw new NetClaudeError('Claude declined this request (a safety filter flagged it) — try rewording it.');
+    }
+    // Ran out of room before finishing the JSON: one retry with the full
+    // budget and lighter thinking, so more of it goes to the answer.
+    if (!payload && message.stop_reason === 'max_tokens') {
+      ({ payload, message } = await attempt(MAX_REQUEST_TOKENS, 'low'));
+    }
+    if (!payload) {
+      const why =
+        message.stop_reason === 'max_tokens'
+          ? 'it ran out of room before finishing'
+          : message.stop_reason === 'refusal'
+            ? 'a safety filter declined it'
+            : `stop reason: ${message.stop_reason ?? 'unknown'}`;
+      throw new NetClaudeError(`Model output contained no JSON (${why}).`);
+    }
+    return payload;
   } catch (err) {
     if (err instanceof NetClaudeError) throw err;
     throw new NetClaudeError(err instanceof Error ? err.message : 'Claude request failed.');
