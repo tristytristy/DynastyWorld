@@ -130,6 +130,8 @@ export interface NetDescribeResult {
   /** How many plays Gemini listed from the clip, and how many didn't score — shown so coverage is visible. */
   playsListed?: number;
   nonScoringPlays?: number;
+  /** Plays whose yardage Gemini could establish (box score, commentary, field position) — the rest are described in words. */
+  yardsConfirmed?: number;
 }
 
 /** The form's CURRENT tags, so Watch & describe works before the user saves. */

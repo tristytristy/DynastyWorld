@@ -847,7 +847,7 @@ function MediaDetailsForm({
         setBeforeDescribe(description);
         setDescription(result.description);
         const coverage = result.playsListed
-          ? ` It found ${result.playsListed} play${result.playsListed === 1 ? '' : 's'} (${result.nonScoringPlays ?? 0} non-scoring).`
+          ? ` It found ${result.playsListed} play${result.playsListed === 1 ? '' : 's'} (${result.nonScoringPlays ?? 0} non-scoring)${result.yardsConfirmed !== undefined ? `; yardage confirmed on ${result.yardsConfirmed}` : ''}.`
           : '';
         setDescribeNotice(`Drafted by ${result.model ?? 'Gemini'} from the clip's video and commentary.${coverage} Read it over, fix anything, then Save details.`);
       } else {

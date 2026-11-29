@@ -6,6 +6,7 @@ import { listMediaItems } from '../../database/media';
 import { getLeagueScores } from '../../database/getLeagueScores';
 import { getAllLeaguePlayers } from '../../database/getLeagueRoster';
 import { mediaDirFor } from '../ipc/media';
+import { seasonPerformances, statLine } from './playerGames';
 import type { MediaPlayTag } from '../../shared/types';
 import type { NetDescribeOverrides, NetDescribeResult } from '../../shared/netTypes';
 
@@ -93,7 +94,7 @@ STEP 2 — "description": write the description from YOUR LIST, covering every e
 - Read the STYLE EXAMPLES below first: write exactly like them — the voice, the rhythm, the level of detail. They come from OTHER games: never reuse their teams, names, scores or plays.
 - Chronological prose, a new paragraph when the highlights jump to a new quarter, opened the way the examples do ("The highlights pick up in the 2nd quarter, 6:01 left, 1st and 10, Texas Tech with the ball, on their 25 yard line.").
 - Name players as TEAM + POSITION + FULL NAME ("Clemson RB Gideon Davidson"); later in the same drive the name alone is fine. Name the DEFENDER too whenever you can tell who it was — the sack, the pass breakup, the interception, the tackle that saved a touchdown.
-- For every play: the quarter and game clock when shown, down and distance, field position ("from the opposite 35 yard line"), how it happened (route, coverage, play action, blitz, scramble, cutback, stiff-arm, a broken tackle, a great catch), the yardage, and the outcome ("for a 1st down", "turnover on downs", "incomplete").
+- For every play: the quarter and game clock when shown, down and distance, field position ("from the opposite 35 yard line"), how it happened (route, coverage, play action, blitz, scramble, cutback, stiff-arm, a broken tackle, a great catch), the yardage when you can establish it (see YARDAGE), and the outcome ("for a 1st down", "turnover on downs", "incomplete").
 - Plays that didn't gain yards still count: incompletions that nearly were touchdowns, balls knocked loose at the last moment, batted passes, sacks, penalties, missed field goals, a failed Hail Mary. Mention kicks ("LSU would then kick a field goal, 3-0 LSU") and give the score after every score.
 - Connect plays the way the examples do ("A few plays later…", "On the very next play…", "On the ensuing LSU offensive drive…").
 - A little emphasis for the genuinely big moments is in style — an exclamation point, a capitalized word ("a HUGE 37 yard reception") — but sparingly.
@@ -103,6 +104,11 @@ ACCURACY:
 - Spell names exactly as in the ROSTERS. If you can't tell who made a play, describe them by team and position (and jersey number if visible) — never guess a name.
 - The FACTS FROM THE SAVE are verified: never contradict them. The tagged scoring plays are a FACT-CHECK for names, times and scores — not an outline. The clip contains other plays too, and they all belong in your list and your description.
 - Describe only what the clip shows or the commentators say. No invented stats.
+
+YARDAGE — the easiest thing to get wrong. A wrong number is worse than no number.
+- Establish each play's yards from evidence, in this order: (1) the BOX SCORE below; (2) the commentators saying it; (3) field position — the spot where the play started (score bug / down-and-distance graphic / yard markers) versus where it ended (where he went down, or the next snap's spot and down-and-distance). "1st and 10 at the opposite 35" after a snap from your own 48 is a 17 yard gain.
+- BOX SCORE CHECK: every player's game line lists his longest play ("long 23"). A single play can NEVER be longer than that player's long for the game. If a play is clearly his biggest of the day, use the exact long. A player's plays in the clip can't add up to more than his game total.
+- In the play list, record the yards and how you know them (yardageBasis). If you can't establish them, set yardageBasis "unsure" and leave yards out — then the description says it in words ("a big gain down the left sideline", "a long catch-and-run to the 17") instead of a number. The style examples use exact numbers because their writer knew them; you only write one when you do.
 
 Plain text inside the JSON fields — no markdown.
 
@@ -124,10 +130,16 @@ const DESCRIBE_SCHEMA = {
           downDistance: { type: 'string' },
           team: { type: 'string', description: 'team with the ball' },
           summary: { type: 'string' },
+          yards: { type: 'integer', description: 'yards gained (negative for a loss); omit when unsure' },
+          yardageBasis: {
+            type: 'string',
+            enum: ['box-score', 'commentary', 'field-position', 'unsure'],
+            description: 'how the yards are known; "unsure" means the description must not state a number',
+          },
           scoring: { type: 'boolean' },
         },
-        required: ['clipTime', 'team', 'summary', 'scoring'],
-        propertyOrdering: ['clipTime', 'quarter', 'gameClock', 'downDistance', 'team', 'summary', 'scoring'],
+        required: ['clipTime', 'team', 'summary', 'yardageBasis', 'scoring'],
+        propertyOrdering: ['clipTime', 'quarter', 'gameClock', 'downDistance', 'team', 'summary', 'yards', 'yardageBasis', 'scoring'],
       },
     },
     description: { type: 'string' },
@@ -139,6 +151,8 @@ const DESCRIBE_SCHEMA = {
 interface DescribedPlay {
   clipTime?: string;
   summary?: string;
+  yards?: number;
+  yardageBasis?: string;
   scoring?: boolean;
 }
 
@@ -154,6 +168,23 @@ function rosterLines(dynastyId: string, seasonId: number, teamNames: string[]): 
     })
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * Every player's line in this game, from the save's box score — the ground
+ * truth for yardage (user report, 2026-11-29: "43 yard reception, 22 yard
+ * run" — numbers Gemini guessed). Each line carries the player's LONGEST
+ * play, which caps any single play and pins the exact number on the big one.
+ */
+function boxScoreLines(dynastyId: string, seasonId: number, gameId: number): string {
+  const lines = seasonPerformances(dynastyId, seasonId)
+    .filter((p) => p.gameId === gameId)
+    .sort((a, b) => a.team.localeCompare(b.team) || b.impact - a.impact)
+    .map((p) => `${p.team} ${p.position} ${p.name}: ${statLine(p)}`)
+    .filter((l) => !l.endsWith(': '));
+  return lines.length
+    ? `BOX SCORE FOR THIS GAME (exact, from the save — "long N" is that player's longest play of the game):\n${lines.join('\n')}`
+    : '';
 }
 
 function playLine(p: MediaPlayTag): string {
@@ -199,6 +230,9 @@ const isOverloaded = (err: unknown) => /\b50[0234]\b|UNAVAILABLE|overloaded|high
   429 is left out on purpose: a spent quota doesn't come back in seconds.
 */
 const RETRY_OPTIONS = { attempts: 4, initialDelay: 2, maxDelay: 20, httpStatusCodes: [408, 500, 502, 503, 504] };
+/** Clips up to this long are watched at HIGH_FPS (Google's default is 1 frame/sec). */
+const HIGH_FPS_MAX_SECONDS = 10 * 60;
+const HIGH_FPS = 3;
 /** At most this many different models per click, so a Google-wide outage fails in about a minute, not ten. */
 const MAX_MODELS_PER_CLICK = 3;
 
@@ -248,6 +282,7 @@ export async function watchAndDescribe(
     plays.length ? `SCORING PLAYS THE UPLOADER TAGGED (a fact-check for names, times and scores — NOT an outline; the clip shows other plays too):\n${plays.map(playLine).join('\n')}` : '',
     tagged.length ? `PLAYERS TAGGED BY THE UPLOADER: ${tagged.join(', ')}` : '',
     item.description ? `THE UPLOADER'S CURRENT NOTE (may be partial; the clip is the authority on what happens): ${item.description}` : '',
+    game ? boxScoreLines(dynastyId, seasonId, game.gameId) : '',
     teams.length ? `ROSTERS (spell names exactly like this):\n${rosterLines(dynastyId, seasonId, teams)}` : '',
   ]
     .filter(Boolean)
@@ -271,10 +306,21 @@ export async function watchAndDescribe(
       return { ok: false, message: `Google couldn't process the clip${file.error?.message ? `: ${file.error.message}` : ''}.` };
     }
 
+    /*
+      Frame rate: Google samples 1 frame/sec by default, so the spot where a
+      runner goes down often falls between frames — a real source of wrong
+      yardage. Highlight-length clips get 3 fps (more video tokens, still
+      cents on Flash); long uploads stay at 1 fps so a full game still fits.
+    */
+    const durationSec = Number(String(file.videoMetadata?.videoDuration ?? '').replace(/s$/, '')) || 0;
+    const videoPart = createPartFromUri(file.uri as string, file.mimeType ?? mimeType);
+    if (mimeType.startsWith('video/') && durationSec > 0 && durationSec <= HIGH_FPS_MAX_SECONDS) {
+      videoPart.videoMetadata = { fps: HIGH_FPS };
+    }
     const send = (model: string, withSchema: boolean) =>
       ai.models.generateContent({
         model,
-        contents: [createPartFromUri(file.uri as string, file.mimeType ?? mimeType), `FACTS FROM THE SAVE:\n${facts}`],
+        contents: [videoPart, `FACTS FROM THE SAVE:\n${facts}`],
         config: {
           systemInstruction: DESCRIBE_SYSTEM,
           responseMimeType: 'application/json',
@@ -349,6 +395,7 @@ export async function watchAndDescribe(
       model,
       playsListed: listed.length || undefined,
       nonScoringPlays: listed.length ? listed.length - scoring : undefined,
+      yardsConfirmed: listed.length ? listed.filter((p) => p.yardageBasis && p.yardageBasis !== 'unsure').length : undefined,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
