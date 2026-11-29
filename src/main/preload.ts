@@ -374,6 +374,9 @@ const api: DynastyApi = {
     generateMoreComments: (dynastyId, seasonId, threadId) =>
       ipcRenderer.invoke(IPC.net.generateMoreComments, dynastyId, seasonId, threadId),
     generateMoreThreads: (dynastyId, seasonId) => ipcRenderer.invoke(IPC.net.generateMoreThreads, dynastyId, seasonId),
+    setGeminiKey: (geminiKey) => ipcRenderer.invoke(IPC.net.setGeminiKey, geminiKey),
+    watchAndDescribe: (dynastyId, seasonId, mediaId, overrides) =>
+      ipcRenderer.invoke(IPC.net.watchAndDescribe, dynastyId, seasonId, mediaId, overrides),
     getTop10Topics: () => ipcRenderer.invoke(IPC.net.getTop10Topics),
     generateThrowback: (dynastyId) => ipcRenderer.invoke(IPC.net.generateThrowback, dynastyId),
     generateTop10: (dynastyId, topicKey) => ipcRenderer.invoke(IPC.net.generateTop10, dynastyId, topicKey),

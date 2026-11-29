@@ -1,4 +1,4 @@
-import type { NetCaptionResult, NetClipInfo, NetFeedView, NetGenerateResult, NetIdentityResult, NetInboxView, NetPost, NetSettings, Top10Topic } from './netTypes';
+import type { NetCaptionResult, NetClipInfo, NetDescribeOverrides, NetDescribeResult, NetFeedView, NetGenerateResult, NetIdentityResult, NetInboxView, NetPost, NetSettings, Top10Topic } from './netTypes';
 import type { MediaLook } from './mediaLook';
 import type {
   TeamAllTimeData,
@@ -3750,6 +3750,15 @@ export interface DynastyApi {
     generateMoreComments: (dynastyId: string, seasonId: number, threadId: number) => Promise<NetGenerateResult>;
     /** "Load more threads": fresh calendar-aware discussion threads. Live engine only. */
     generateMoreThreads: (dynastyId: string, seasonId: number) => Promise<NetGenerateResult>;
+    /** Save the Google AI Studio key (main-process only; returns the renderer-safe view). */
+    setGeminiKey: (geminiKey: string) => Promise<NetSettings>;
+    /** 🎬 Gemini watches + listens to a clip and drafts its play-by-play description; never auto-saves. */
+    watchAndDescribe: (
+      dynastyId: string,
+      seasonId: number,
+      mediaId: number,
+      overrides?: NetDescribeOverrides,
+    ) => Promise<NetDescribeResult>;
     getTop10Topics: () => Promise<Top10Topic[]>;
     generateThrowback: (dynastyId: string) => Promise<NetGenerateResult>;
     generateTop10: (dynastyId: string, topicKey: string) => Promise<NetGenerateResult>;

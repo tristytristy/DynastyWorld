@@ -24,6 +24,7 @@ export function NetFeed() {
   const [notice, setNotice] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [keyDraft, setKeyDraft] = useState('');
+  const [geminiDraft, setGeminiDraft] = useState('');
   const [neutral, setNeutral] = useState(false);
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [handleDraft, setHandleDraft] = useState('');
@@ -84,6 +85,12 @@ export function NetFeed() {
     setSettings(next);
     setKeyDraft('');
     setShowSettings(false);
+  };
+
+  const saveGeminiKey = async () => {
+    const next = await window.api.net.setGeminiKey(geminiDraft.trim());
+    setSettings(next);
+    setGeminiDraft('');
   };
 
   const saveIdentity = async () => {
@@ -151,6 +158,25 @@ export function NetFeed() {
                 className="min-w-0 flex-1 border border-slate-300/80 bg-transparent px-3 py-1.5 text-sm dark:border-slate-600"
               />
               <button className={buttonClass} onClick={saveKey}>
+                Save
+              </button>
+            </div>
+            <p className="mt-3 border-t border-slate-200/80 pt-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">Google AI Studio key (optional)</span> — powers
+              🎬 Watch &amp; describe in the Media editor: Gemini watches and listens to a clip (commentary included) and
+              drafts its play-by-play description for you. Free keys at aistudio.google.com. Clips are uploaded to Google
+              for processing and deleted right after; on Google&rsquo;s free tier, inputs may be used to improve its products.
+              {settings?.hasGeminiKey ? ' Key saved.' : ''}
+            </p>
+            <div className="mt-2 flex gap-2">
+              <input
+                type="password"
+                value={geminiDraft}
+                onChange={(e) => setGeminiDraft(e.target.value)}
+                placeholder={settings?.hasGeminiKey ? 'Key saved — paste a new one to replace it' : 'AIza…'}
+                className="min-w-0 flex-1 border border-slate-300/80 bg-transparent px-3 py-1.5 text-sm dark:border-slate-600"
+              />
+              <button className={buttonClass} disabled={!geminiDraft.trim()} onClick={saveGeminiKey}>
                 Save
               </button>
             </div>

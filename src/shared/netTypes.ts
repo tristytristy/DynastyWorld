@@ -115,4 +115,23 @@ export interface NetSettings {
   apiKey: string;
   /** Present so the UI can show which engine will run without exposing the key. */
   hasKey: boolean;
+  /** A Google AI Studio key is saved — 🎬 Watch & describe is available. */
+  hasGeminiKey: boolean;
+}
+
+/** 🎬 Watch & describe: Gemini's play-by-play draft for one clip. */
+export interface NetDescribeResult {
+  ok: boolean;
+  message?: string;
+  /** The drafted description — filled into the form, never auto-saved. */
+  description?: string;
+  /** Which Gemini model wrote it (shown in the notice). */
+  model?: string;
+}
+
+/** The form's CURRENT tags, so Watch & describe works before the user saves. */
+export interface NetDescribeOverrides {
+  gameId: number | null;
+  playerIds: number[];
+  plays: import('./types').MediaPlayTag[];
 }

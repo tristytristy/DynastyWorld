@@ -827,6 +827,35 @@ function MediaDetailsForm({
   const [playerIds, setPlayerIds] = useState<number[]>(item.playerIds);
   const [plays, setPlays] = useState<MediaPlayTag[]>(item.plays);
   const [availablePlays, setAvailablePlays] = useState<MediaPlayTag[]>([]);
+  /*
+    🎬 Watch & describe: Gemini watches AND listens to the clip and drafts the
+    play-by-play paragraph the user used to type by hand. Sends the form's
+    CURRENT game/players/plays so it works right after tagging, before Save.
+    The draft replaces the box's text but nothing saves until Save details —
+    and Undo puts back whatever was there.
+  */
+  const [describing, setDescribing] = useState(false);
+  const [describeNotice, setDescribeNotice] = useState<string | null>(null);
+  const [beforeDescribe, setBeforeDescribe] = useState<string | null>(null);
+  async function runWatchAndDescribe() {
+    if (describing) return;
+    setDescribing(true);
+    setDescribeNotice('Uploading the clip to Gemini — a long video can take a few minutes…');
+    try {
+      const result = await window.api.net.watchAndDescribe(dynastyId, item.seasonId, item.id, { gameId, playerIds, plays });
+      if (result.ok && result.description) {
+        setBeforeDescribe(description);
+        setDescription(result.description);
+        setDescribeNotice(`Drafted by ${result.model ?? 'Gemini'} from the clip's video and commentary — read it over, fix anything, then Save details.`);
+      } else {
+        setDescribeNotice(result.message ?? 'Gemini came back empty.');
+      }
+    } catch (err) {
+      setDescribeNotice(`Watch & describe broke: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setDescribing(false);
+    }
+  }
   useEffect(() => {
     if (gameId === null) {
       setAvailablePlays([]);
@@ -1004,15 +1033,42 @@ function MediaDetailsForm({
       )}
 
       <div>
-        <p className="type-eyebrow text-slate-400 dark:text-slate-500">Description</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="type-eyebrow text-slate-400 dark:text-slate-500">Description</p>
+          <div className="flex items-center gap-3">
+            {beforeDescribe !== null && !describing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDescription(beforeDescribe);
+                  setBeforeDescribe(null);
+                  setDescribeNotice('Restored your previous text.');
+                }}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              >
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={describing}
+              onClick={() => void runWatchAndDescribe()}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-900 disabled:opacity-40 dark:text-slate-400 dark:hover:text-white"
+              title="Gemini watches and listens to the whole clip (commentary included), checks it against your save, and drafts the play-by-play — nothing saves until you do. Needs a Google AI Studio key (The Net → Feed → settings)."
+            >
+              {describing ? 'Gemini is watching…' : '🎬 Watch & describe'}
+            </button>
+          </div>
+        </div>
         <textarea
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          rows={3}
+          rows={description.length > 280 ? 12 : 3}
           placeholder="What's happening in this shot?"
           aria-label="Media description"
-          className={`${inputClass} mt-1.5 resize-none`}
+          className={`${inputClass} mt-1.5 resize-y`}
         />
+        {describeNotice && <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">{describeNotice}</p>}
       </div>
 
       <div>

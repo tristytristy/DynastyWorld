@@ -3,7 +3,8 @@ import { IPC } from '../../shared/ipcChannels';
 import { adjustPostLikes, getEditions, getFeedView, getHistorianArticles, getMediaComments, getRepliesToUser, getThreads, setUserIdentity } from '../../database/dynastyNet';
 import { askHistorian } from '../net/historian';
 import { autoCaption, generateMediaComments, generateWeek, replyInThread, replyToUserPost } from '../net/generate';
-import { getPublicSettings, setApiKey } from '../net/settings';
+import { getPublicSettings, setApiKey, setGeminiKey } from '../net/settings';
+import { watchAndDescribe } from '../net/gemini';
 import { getDynastyById, setDynastyBoardFlair, setDynastyInboxSeen, setDynastyNeutralMode } from '../../database/helpers';
 import { TOP10_TOPICS, generateThrowback, generateTop10 } from '../net/shows';
 import {
@@ -14,7 +15,7 @@ import {
   replyToBoardThread,
 } from '../net/board';
 import { generateSelectionReaction } from '../net/selection';
-import type { NetCaptionResult, NetClipInfo, NetFeedView, NetGenerateResult, NetInboxView, NetPost, NetSettings } from '../../shared/netTypes';
+import type { NetCaptionResult, NetClipInfo, NetDescribeOverrides, NetDescribeResult, NetFeedView, NetGenerateResult, NetInboxView, NetPost, NetSettings } from '../../shared/netTypes';
 
 /** DynastyNet IPC — the fake internet's read + generate surface. */
 export function registerNetHandlers(): void {
@@ -261,4 +262,21 @@ export function registerNetHandlers(): void {
     setApiKey(apiKey);
     return getPublicSettings();
   });
+
+  ipcMain.handle(IPC.net.setGeminiKey, (_e, geminiKey: string): NetSettings => {
+    setGeminiKey(geminiKey);
+    return getPublicSettings();
+  });
+
+  ipcMain.handle(
+    IPC.net.watchAndDescribe,
+    async (_e, dynastyId: string, seasonId: number, mediaId: number, overrides?: NetDescribeOverrides): Promise<NetDescribeResult> => {
+      try {
+        return await watchAndDescribe(dynastyId, seasonId, mediaId, overrides);
+      } catch (err) {
+        console.error('[net] watchAndDescribe failed:', err);
+        return { ok: false, message: `Watch & describe failed: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    },
+  );
 }

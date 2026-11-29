@@ -18,6 +18,8 @@ function settingsPath(): string {
 
 interface StoredSettings {
   apiKey?: string;
+  /** Google AI Studio key — powers 🎬 Watch & describe (Gemini watches + listens to clips). */
+  geminiKey?: string;
 }
 
 function read(): StoredSettings {
@@ -37,8 +39,17 @@ export function setApiKey(apiKey: string): void {
   fs.writeFileSync(settingsPath(), JSON.stringify(next, null, 2));
 }
 
+export function getGeminiKey(): string {
+  return read().geminiKey ?? '';
+}
+
+export function setGeminiKey(geminiKey: string): void {
+  const next: StoredSettings = { ...read(), geminiKey: geminiKey.trim() };
+  fs.writeFileSync(settingsPath(), JSON.stringify(next, null, 2));
+}
+
 /** The renderer-safe view: whether a key exists, never the key itself. */
 export function getPublicSettings(): NetSettings {
   const key = getApiKey();
-  return { apiKey: '', hasKey: key.length > 0 };
+  return { apiKey: '', hasKey: key.length > 0, hasGeminiKey: getGeminiKey().length > 0 };
 }

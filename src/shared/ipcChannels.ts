@@ -245,5 +245,7 @@ export const IPC = {
     markInboxSeen: 'net:markInboxSeen',
     generateMoreComments: 'net:generateMoreComments',
     generateMoreThreads: 'net:generateMoreThreads',
+    setGeminiKey: 'net:setGeminiKey',
+    watchAndDescribe: 'net:watchAndDescribe',
   },
 } as const;
