@@ -1,4 +1,4 @@
-import type { NetCaptionResult, NetClipInfo, NetDescribeOverrides, NetDescribeResult, NetFeedView, NetGenerateResult, NetIdentityResult, NetInboxView, NetPost, NetSettings, Top10Topic } from './netTypes';
+import type { NetCaptionResult, NetClipInfo, NetDescribeMode, NetDescribeOverrides, NetDescribeResult, NetFeedView, NetGenerateResult, NetIdentityResult, NetInboxView, NetPost, NetSettings, Top10Topic } from './netTypes';
 import type { MediaLook } from './mediaLook';
 import type {
   TeamAllTimeData,
@@ -3758,6 +3758,8 @@ export interface DynastyApi {
       seasonId: number,
       mediaId: number,
       overrides?: NetDescribeOverrides,
+      /** 'every-play' (full play-by-play) or 'key-plays' (per drive: the big plays + how it ended). */
+      mode?: NetDescribeMode,
     ) => Promise<NetDescribeResult>;
     getTop10Topics: () => Promise<Top10Topic[]>;
     generateThrowback: (dynastyId: string) => Promise<NetGenerateResult>;

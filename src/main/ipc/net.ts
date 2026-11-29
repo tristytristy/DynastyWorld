@@ -15,7 +15,7 @@ import {
   replyToBoardThread,
 } from '../net/board';
 import { generateSelectionReaction } from '../net/selection';
-import type { NetCaptionResult, NetClipInfo, NetDescribeOverrides, NetDescribeResult, NetFeedView, NetGenerateResult, NetInboxView, NetPost, NetSettings } from '../../shared/netTypes';
+import type { NetCaptionResult, NetClipInfo, NetDescribeMode, NetDescribeOverrides, NetDescribeResult, NetFeedView, NetGenerateResult, NetInboxView, NetPost, NetSettings } from '../../shared/netTypes';
 
 /** DynastyNet IPC — the fake internet's read + generate surface. */
 export function registerNetHandlers(): void {
@@ -270,9 +270,16 @@ export function registerNetHandlers(): void {
 
   ipcMain.handle(
     IPC.net.watchAndDescribe,
-    async (_e, dynastyId: string, seasonId: number, mediaId: number, overrides?: NetDescribeOverrides): Promise<NetDescribeResult> => {
+    async (
+      _e,
+      dynastyId: string,
+      seasonId: number,
+      mediaId: number,
+      overrides?: NetDescribeOverrides,
+      mode?: NetDescribeMode,
+    ): Promise<NetDescribeResult> => {
       try {
-        return await watchAndDescribe(dynastyId, seasonId, mediaId, overrides);
+        return await watchAndDescribe(dynastyId, seasonId, mediaId, overrides, mode === 'key-plays' ? 'key-plays' : 'every-play');
       } catch (err) {
         console.error('[net] watchAndDescribe failed:', err);
         return { ok: false, message: `Watch & describe failed: ${err instanceof Error ? err.message : String(err)}` };

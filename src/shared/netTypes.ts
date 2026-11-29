@@ -132,7 +132,15 @@ export interface NetDescribeResult {
   nonScoringPlays?: number;
   /** Plays whose yardage Gemini could establish (box score, commentary, field position) — the rest are described in words. */
   yardsConfirmed?: number;
+  /** Plays the description actually writes about (all of them in every-play mode). */
+  featuredPlays?: number;
+  /** Distinct drives Gemini counted in the clip. */
+  drives?: number;
+  mode?: NetDescribeMode;
 }
+
+/** Watch & describe length: the full play-by-play, or per-drive key plays + how each drive ended. */
+export type NetDescribeMode = 'every-play' | 'key-plays';
 
 /** The form's CURRENT tags, so Watch & describe works before the user saves. */
 export interface NetDescribeOverrides {

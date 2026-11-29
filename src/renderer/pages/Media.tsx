@@ -19,6 +19,7 @@ import { ModalCloseButton } from '../components/common/ModalCloseButton';
 import { ZoomableImage, framingTransform } from '../components/common/ZoomableImage';
 import { MediaPlate, PLATE_CHROME_BUTTON, occasionMarkSrc } from '../components/common/MediaPlate';
 import { MediaBackdrop } from '../components/common/MediaBackdrop';
+import type { NetDescribeMode } from '../../shared/netTypes';
 import {
   DEFAULT_MEDIA_LOOK,
   FILTER_PRESETS,
@@ -101,6 +102,8 @@ const GOLD_MARK_KEY = 'cfb.mediaPlateGoldMark';
  * else's copy.
  */
 const MEDIA_VIEW_KEY = 'cfb.mediaView';
+/** Watch & describe length choice (every play vs. key plays), remembered per machine. */
+const DESCRIBE_MODE_KEY = 'cfb.describeMode';
 
 /**
  * How long the drop overlay survives without a `dragover`. Chromium fires them
@@ -837,18 +840,38 @@ function MediaDetailsForm({
   const [describing, setDescribing] = useState(false);
   const [describeNotice, setDescribeNotice] = useState<string | null>(null);
   const [beforeDescribe, setBeforeDescribe] = useState<string | null>(null);
+  // Every play vs. key plays — remembered on this machine; storage can be
+  // unavailable, so fall back to the full play-by-play.
+  const [describeMode, setDescribeMode] = useState<NetDescribeMode>(() => {
+    try {
+      return window.localStorage.getItem(DESCRIBE_MODE_KEY) === 'key-plays' ? 'key-plays' : 'every-play';
+    } catch {
+      return 'every-play';
+    }
+  });
+  const chooseDescribeMode = (mode: NetDescribeMode) => {
+    setDescribeMode(mode);
+    try {
+      window.localStorage.setItem(DESCRIBE_MODE_KEY, mode);
+    } catch {
+      // not persisted — the choice still applies this session
+    }
+  };
   async function runWatchAndDescribe() {
     if (describing) return;
     setDescribing(true);
     setDescribeNotice('Uploading the clip to Gemini — a long video can take a few minutes…');
     try {
-      const result = await window.api.net.watchAndDescribe(dynastyId, item.seasonId, item.id, { gameId, playerIds, plays });
+      const result = await window.api.net.watchAndDescribe(dynastyId, item.seasonId, item.id, { gameId, playerIds, plays }, describeMode);
       if (result.ok && result.description) {
         setBeforeDescribe(description);
         setDescription(result.description);
-        const coverage = result.playsListed
-          ? ` It found ${result.playsListed} play${result.playsListed === 1 ? '' : 's'} (${result.nonScoringPlays ?? 0} non-scoring)${result.yardsConfirmed !== undefined ? `; yardage confirmed on ${result.yardsConfirmed}` : ''}.`
-          : '';
+        const yardage = result.yardsConfirmed !== undefined ? `; yardage confirmed on ${result.yardsConfirmed}` : '';
+        const coverage = !result.playsListed
+          ? ''
+          : result.mode === 'key-plays'
+            ? ` It watched ${result.playsListed} play${result.playsListed === 1 ? '' : 's'}${result.drives ? ` across ${result.drives} drive${result.drives === 1 ? '' : 's'}` : ''} and featured ${result.featuredPlays ?? 0} key ones${yardage}.`
+            : ` It found ${result.playsListed} play${result.playsListed === 1 ? '' : 's'} (${result.nonScoringPlays ?? 0} non-scoring)${yardage}.`;
         setDescribeNotice(`Drafted by ${result.model ?? 'Gemini'} from the clip's video and commentary.${coverage} Read it over, fix anything, then Save details.`);
       } else {
         setDescribeNotice(result.message ?? 'Gemini came back empty.');
@@ -1061,6 +1084,34 @@ function MediaDetailsForm({
             >
               {describing ? 'Gemini is watching…' : '🎬 Watch & describe'}
             </button>
+          </div>
+        </div>
+        <div className="mt-1 flex items-center justify-end gap-1.5 text-[11px]">
+          <span className="text-slate-400 dark:text-slate-500">Length:</span>
+          <div className="inline-flex overflow-hidden rounded border border-slate-300/80 dark:border-slate-600" role="radiogroup" aria-label="Watch & describe length">
+            {(
+              [
+                ['every-play', 'Every play', 'The full play-by-play: every play the clip shows, in order'],
+                ['key-plays', 'Key plays', "The short version: each drive's 1-2 biggest plays and how it ended (score, turnover, punt)"],
+              ] as const
+            ).map(([value, label, hint]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={describeMode === value}
+                disabled={describing}
+                title={hint}
+                onClick={() => chooseDescribeMode(value)}
+                className={`px-2 py-0.5 font-semibold transition-colors disabled:opacity-40 ${
+                  describeMode === value
+                    ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
         <textarea

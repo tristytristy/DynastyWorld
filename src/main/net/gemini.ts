@@ -8,7 +8,7 @@ import { getAllLeaguePlayers } from '../../database/getLeagueRoster';
 import { mediaDirFor } from '../ipc/media';
 import { seasonPerformances, statLine } from './playerGames';
 import type { MediaPlayTag } from '../../shared/types';
-import type { NetDescribeOverrides, NetDescribeResult } from '../../shared/netTypes';
+import type { NetDescribeMode, NetDescribeOverrides, NetDescribeResult } from '../../shared/netTypes';
 
 /**
  * 🎬 WATCH & DESCRIBE (user request, 2026-11-29). Claude takes still images
@@ -82,27 +82,48 @@ The highlights begin in the 1st quarter with the Tennessee offense moving easily
   paragraph, so it's written first) and the paragraph is written from that
   list; the save's scoring plays are demoted to a fact-check.
 */
-const DESCRIBE_SYSTEM = `You are watching a highlight clip from a college football video game (EA Sports College Football) dynasty, with its broadcast audio. You will produce (1) a complete list of every play the clip shows, then (2) the clip's play-by-play description written from that list, for the uploader's video archive.
+/*
+  TWO MODES (user request, 2026-11-29): "every-play" is the full
+  play-by-play; "key-plays" is the shorter read — per drive, the 1-2 biggest
+  plays and how the drive ended — like the very first version. Both keep the
+  every-play INVENTORY (step 1): it's what made the drafts accurate, and it's
+  how the key-plays mode picks the right plays instead of the easy ones.
+*/
+function describeSystem(mode: NetDescribeMode): string {
+  const everyPlay = mode === 'every-play';
+  return `You are watching a highlight clip from a college football video game (EA Sports College Football) dynasty, with its broadcast audio. You will produce (1) a complete list of every play the clip shows, then (2) the clip's play-by-play description written from that list, for the uploader's video archive.
 
-A highlight reel only contains plays someone chose to keep. EVERY play shown belongs in the description — scoring or not: long completions, explosive runs, interceptions and fumbles, sacks, big hits, fourth-down stops, kick or punt returns, two-point tries, penalties that wiped out a big play. Never skip a play because it didn't score.
+${
+    everyPlay
+      ? "MODE: EVERY PLAY. A highlight reel only contains plays someone chose to keep. EVERY play shown belongs in the description — scoring or not: long completions, explosive runs, interceptions and fumbles, sacks, big hits, fourth-down stops, kick or punt returns, two-point tries, penalties that wiped out a big play. Never skip a play because it didn't score."
+      : "MODE: KEY PLAYS. The uploader wants the short version this time: for each drive, only its 1-2 biggest plays and how the drive ended. Your play list still covers EVERY play — that's how you pick the right ones — but the description features only the key plays. Every score and every turnover is always featured."
+  }
 
 Use EVERYTHING the clip gives you: the commentators' calls, the on-screen score bug (score, quarter, game clock, down and distance), and what you see on each play.
 
-STEP 1 — "plays": go through the clip from start to finish and list each distinct play in order, one entry per snap shown: the clip time it starts (M:SS into the video), quarter and game clock and down-and-distance if the score bug shows them, the team with the ball, a one-to-two sentence summary (who, what, how, how many yards), and whether it scored. Count carefully — a cut between two plays is two entries.
+STEP 1 — "plays": go through the clip from start to finish and list each distinct play in order, one entry per snap shown: the clip time it starts (M:SS into the video), quarter and game clock and down-and-distance if the score bug shows them, the team with the ball, a one-to-two sentence summary (who, what, how, how many yards), whether it scored, which drive it belongs to (number the drives 1, 2, 3… in clip order; a new drive starts whenever possession changes), and whether you FEATURE it in the description. Count carefully — a cut between two plays is two entries.
 
-STEP 2 — "description": write the description from YOUR LIST, covering every entry in order. House style (match this exactly):
+STEP 2 — "description": write the description from YOUR LIST. ${
+    everyPlay
+      ? 'Feature every entry, in order.'
+      : 'For EACH drive: feature its 1-2 biggest plays (the explosive gains, the great catches, the hits or sacks that swung it) and how the drive ended — the score, the turnover, the turnover on downs, the missed or blocked kick, or the stop that forced a punt. Skip routine plays. Every score and every turnover is always featured. Mark exactly the plays you write about as featured.'
+  } House style (match this exactly):
 - Read the STYLE EXAMPLES below first: write exactly like them — the voice, the rhythm, the level of detail. They come from OTHER games: never reuse their teams, names, scores or plays.
 - Chronological prose, a new paragraph when the highlights jump to a new quarter, opened the way the examples do ("The highlights pick up in the 2nd quarter, 6:01 left, 1st and 10, Texas Tech with the ball, on their 25 yard line.").
 - Name players as TEAM + POSITION + FULL NAME ("Clemson RB Gideon Davidson"); later in the same drive the name alone is fine. Name the DEFENDER too whenever you can tell who it was — the sack, the pass breakup, the interception, the tackle that saved a touchdown.
-- For every play: the quarter and game clock when shown, down and distance, field position ("from the opposite 35 yard line"), how it happened (route, coverage, play action, blitz, scramble, cutback, stiff-arm, a broken tackle, a great catch), the yardage when you can establish it (see YARDAGE), and the outcome ("for a 1st down", "turnover on downs", "incomplete").
-- Plays that didn't gain yards still count: incompletions that nearly were touchdowns, balls knocked loose at the last moment, batted passes, sacks, penalties, missed field goals, a failed Hail Mary. Mention kicks ("LSU would then kick a field goal, 3-0 LSU") and give the score after every score.
+- For each play you describe: the quarter and game clock when shown, down and distance, field position ("from the opposite 35 yard line"), how it happened (route, coverage, play action, blitz, scramble, cutback, stiff-arm, a broken tackle, a great catch), the yardage when you can establish it (see YARDAGE), and the outcome ("for a 1st down", "turnover on downs", "incomplete").
+${
+    everyPlay
+      ? '- Plays that didn\'t gain yards still count: incompletions that nearly were touchdowns, balls knocked loose at the last moment, batted passes, sacks, penalties, missed field goals, a failed Hail Mary.'
+      : '- A play that didn\'t gain yards is featured only when it decided the drive: the sack that killed it, the fourth-down stop, the missed field goal, the touchdown knocked away on the final snap.'
+  } Mention kicks ("LSU would then kick a field goal, 3-0 LSU") and give the score after every score.
 - Connect plays the way the examples do ("A few plays later…", "On the very next play…", "On the ensuing LSU offensive drive…").
 - A little emphasis for the genuinely big moments is in style — an exclamation point, a capitalized word ("a HUGE 37 yard reception") — but sparingly.
 - End with how it finished, if the clip shows it.
 
 ACCURACY:
 - Spell names exactly as in the ROSTERS. If you can't tell who made a play, describe them by team and position (and jersey number if visible) — never guess a name.
-- The FACTS FROM THE SAVE are verified: never contradict them. The tagged scoring plays are a FACT-CHECK for names, times and scores — not an outline. The clip contains other plays too, and they all belong in your list and your description.
+- The FACTS FROM THE SAVE are verified: never contradict them. The tagged scoring plays are a FACT-CHECK for names, times and scores — not an outline. The clip contains other plays too, and they all belong in your list${everyPlay ? ' and your description' : ''}.
 - Describe only what the clip shows or the commentators say. No invented stats.
 
 YARDAGE — the easiest thing to get wrong. A wrong number is worse than no number.
@@ -112,8 +133,13 @@ YARDAGE — the easiest thing to get wrong. A wrong number is worse than no numb
 
 Plain text inside the JSON fields — no markdown.
 
-STYLE EXAMPLES (the uploader's own writing about OTHER games — copy the voice and detail, never the content):
+STYLE EXAMPLES (the uploader's own writing about OTHER games — copy the voice, never the content). ${
+    everyPlay
+      ? 'Example 1 is the length and detail for this mode.'
+      : 'Example 2 is the length and shape for this mode (the big plays and how each drive ended); Example 1 shows the voice at full length.'
+  }
 ${STYLE_EXAMPLES}`;
+}
 
 /** Enforced response shape. Property order puts the inventory first, so it's generated before the prose. */
 const DESCRIBE_SCHEMA = {
@@ -137,9 +163,11 @@ const DESCRIBE_SCHEMA = {
             description: 'how the yards are known; "unsure" means the description must not state a number',
           },
           scoring: { type: 'boolean' },
+          drive: { type: 'integer', description: 'drive number in clip order; a new drive starts when possession changes' },
+          featured: { type: 'boolean', description: 'true when the description writes about this play' },
         },
-        required: ['clipTime', 'team', 'summary', 'yardageBasis', 'scoring'],
-        propertyOrdering: ['clipTime', 'quarter', 'gameClock', 'downDistance', 'team', 'summary', 'yards', 'yardageBasis', 'scoring'],
+        required: ['clipTime', 'team', 'summary', 'yardageBasis', 'scoring', 'featured'],
+        propertyOrdering: ['clipTime', 'quarter', 'gameClock', 'downDistance', 'team', 'summary', 'yards', 'yardageBasis', 'scoring', 'drive', 'featured'],
       },
     },
     description: { type: 'string' },
@@ -154,6 +182,8 @@ interface DescribedPlay {
   yards?: number;
   yardageBasis?: string;
   scoring?: boolean;
+  drive?: number;
+  featured?: boolean;
 }
 
 function rosterLines(dynastyId: string, seasonId: number, teamNames: string[]): string {
@@ -241,6 +271,7 @@ export async function watchAndDescribe(
   seasonId: number,
   mediaId: number,
   overrides?: NetDescribeOverrides,
+  mode: NetDescribeMode = 'every-play',
 ): Promise<NetDescribeResult> {
   const apiKey = getGeminiKey();
   if (!apiKey) {
@@ -322,7 +353,7 @@ export async function watchAndDescribe(
         model,
         contents: [videoPart, `FACTS FROM THE SAVE:\n${facts}`],
         config: {
-          systemInstruction: DESCRIBE_SYSTEM,
+          systemInstruction: describeSystem(mode),
           responseMimeType: 'application/json',
           ...(withSchema ? { responseJsonSchema: DESCRIBE_SCHEMA } : {}),
         },
@@ -396,6 +427,9 @@ export async function watchAndDescribe(
       playsListed: listed.length || undefined,
       nonScoringPlays: listed.length ? listed.length - scoring : undefined,
       yardsConfirmed: listed.length ? listed.filter((p) => p.yardageBasis && p.yardageBasis !== 'unsure').length : undefined,
+      featuredPlays: listed.length ? listed.filter((p) => p.featured !== false).length : undefined,
+      drives: listed.length ? new Set(listed.map((p) => p.drive).filter((d) => d !== undefined)).size || undefined : undefined,
+      mode,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
