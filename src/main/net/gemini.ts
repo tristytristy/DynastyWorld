@@ -162,23 +162,45 @@ function playLine(p: MediaPlayTag): string {
   return `Q${p.quarter} ${clock} — ${p.teamName ?? 'score'} ${what}${p.scorerNames?.length ? ` by ${p.scorerNames.join(' to ')}` : ''}, score after: ${p.awayScore}-${p.homeScore} (away-home)`;
 }
 
-/** The newest Flash model this key can call — used only when the preferred name is gone. */
-async function newestFlashModel(ai: GoogleGenAI): Promise<string | null> {
+/**
+ * Flash models this key can call, best first: newest version first, stable
+ * before preview, and the "lite" variants last (a lighter model beats no
+ * draft when everything else is busy). Used when the preferred model is gone
+ * or overloaded.
+ */
+async function flashModels(ai: GoogleGenAI): Promise<string[]> {
   const names: string[] = [];
-  const pager = await ai.models.list();
-  for await (const model of pager) {
-    const name = (model.name ?? '').replace(/^models\//, '');
-    if (!/flash/i.test(name) || /lite|image|tts|live|audio|embed/i.test(name)) continue;
-    if (model.supportedActions && !model.supportedActions.includes('generateContent')) continue;
-    names.push(name);
+  try {
+    const pager = await ai.models.list();
+    for await (const model of pager) {
+      const name = (model.name ?? '').replace(/^models\//, '');
+      if (!/flash/i.test(name) || /image|tts|live|audio|embed/i.test(name)) continue;
+      if (model.supportedActions && !model.supportedActions.includes('generateContent')) continue;
+      names.push(name);
+    }
+  } catch {
+    return []; // can't list — no alternatives, the caller reports the original error
   }
   // "gemini-3.8-flash" > "gemini-2.5-flash": compare the version numbers.
-  const version = (n: string) => (n.match(/(\d+(?:\.\d+)?)/)?.[1] ? Number(n.match(/(\d+(?:\.\d+)?)/)![1]) : 0);
-  names.sort((a, b) => version(b) - version(a) || Number(/preview|exp/i.test(a)) - Number(/preview|exp/i.test(b)));
-  return names[0] ?? null;
+  const version = (n: string) => Number(n.match(/(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+  const rank = (n: string) => (/lite/i.test(n) ? 2 : 0) + (/preview|exp/i.test(n) ? 1 : 0);
+  return names.sort((a, b) => rank(a) - rank(b) || version(b) - version(a));
 }
 
-const isModelMissing = (err: unknown) => /not found|404|is not supported|does not exist/i.test(err instanceof Error ? err.message : String(err));
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const isModelMissing = (err: unknown) => /not found|404|is not supported|does not exist/i.test(errText(err));
+/** Google's "busy" family — demand spikes, transient server errors. Worth another model. */
+const isOverloaded = (err: unknown) => /\b50[0234]\b|UNAVAILABLE|overloaded|high demand|INTERNAL|DEADLINE_EXCEEDED/i.test(errText(err));
+
+/*
+  The SDK retries ONLY when retryOptions is given (verified in @google/genai
+  3.6.1's apiCall) — without it a single "high demand" 503 failed the whole
+  click (user report, 2026-11-29). Busy-type statuses get backoff retries;
+  429 is left out on purpose: a spent quota doesn't come back in seconds.
+*/
+const RETRY_OPTIONS = { attempts: 4, initialDelay: 2, maxDelay: 20, httpStatusCodes: [408, 500, 502, 503, 504] };
+/** At most this many different models per click, so a Google-wide outage fails in about a minute, not ten. */
+const MAX_MODELS_PER_CLICK = 3;
 
 export async function watchAndDescribe(
   dynastyId: string,
@@ -231,7 +253,7 @@ export async function watchAndDescribe(
     .filter(Boolean)
     .join('\n\n');
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { retryOptions: RETRY_OPTIONS } });
   let uploadedName: string | undefined;
   try {
     let file = await ai.files.upload({ file: filePath, config: { mimeType, displayName: item.fileName } });
@@ -271,18 +293,40 @@ export async function watchAndDescribe(
       }
     };
 
+    /*
+      Each model already had the SDK's backoff retries. If one is still busy
+      (or retired), try the next Flash model with the SAME uploaded video —
+      demand spikes usually hit one model at a time.
+    */
     let model = resolvedModel ?? PREFERRED_MODEL;
+    const tried: string[] = [];
+    let retired = false;
     let response;
-    try {
-      response = await request(model);
-    } catch (err) {
-      if (!isModelMissing(err)) throw err;
-      const fallback = await newestFlashModel(ai);
-      if (!fallback || fallback === model) throw err;
-      model = fallback;
-      response = await request(model);
+    for (;;) {
+      tried.push(model);
+      try {
+        response = await request(model);
+        break;
+      } catch (err) {
+        const missing = isModelMissing(err);
+        if (!missing && !isOverloaded(err)) throw err;
+        retired ||= missing;
+        const next = tried.length < MAX_MODELS_PER_CLICK ? (await flashModels(ai)).find((m) => !tried.includes(m)) : undefined;
+        if (!next) {
+          if (!missing) {
+            return {
+              ok: false,
+              message: `Google's Gemini servers are overloaded right now — that's on Google's side, not your key or the video. Tried ${tried.length} model${tried.length === 1 ? '' : 's'} with retries; give it a few minutes and try again.`,
+            };
+          }
+          throw err;
+        }
+        model = next;
+      }
     }
-    resolvedModel = model;
+    // Remember a replacement only when the old name was RETIRED — a busy model
+    // is a passing spike, and the preferred one should get the next click.
+    if (retired || model === (resolvedModel ?? PREFERRED_MODEL)) resolvedModel = model;
 
     const raw = (response.text ?? '').trim();
     let description = '';
