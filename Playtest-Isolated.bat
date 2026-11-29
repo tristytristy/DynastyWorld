@@ -20,9 +20,18 @@ echo(
 REM A fresh clone has no node_modules, and `npm run build` can't find
 REM webpack without it — install once here so the playtest works on a
 REM brand-new machine the same as Launch DynastyOS.bat does.
-if not exist "node_modules" (
-  echo  First run on this machine - installing packages, takes a few minutes...
+REM Also reinstall whenever package-lock.json changed since the last install
+REM (a pulled update that added a package) - an existing node_modules alone
+REM would skip it and the build would fail on the missing package.
+set "NEED_INSTALL="
+if not exist "node_modules" set "NEED_INSTALL=1"
+if not defined NEED_INSTALL (
+  fc /b "package-lock.json" "node_modules\.dynastyos-installed-lock" >nul 2>&1 || set "NEED_INSTALL=1"
+)
+if defined NEED_INSTALL (
+  echo  Installing packages - new or updated since the last launch, takes a minute...
   call npm install || goto :error
+  copy /y "package-lock.json" "node_modules\.dynastyos-installed-lock" >nul
 )
 
 echo  Building the current code (fast after the first run)...
