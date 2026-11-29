@@ -846,7 +846,10 @@ function MediaDetailsForm({
       if (result.ok && result.description) {
         setBeforeDescribe(description);
         setDescription(result.description);
-        setDescribeNotice(`Drafted by ${result.model ?? 'Gemini'} from the clip's video and commentary — read it over, fix anything, then Save details.`);
+        const coverage = result.playsListed
+          ? ` It found ${result.playsListed} play${result.playsListed === 1 ? '' : 's'} (${result.nonScoringPlays ?? 0} non-scoring).`
+          : '';
+        setDescribeNotice(`Drafted by ${result.model ?? 'Gemini'} from the clip's video and commentary.${coverage} Read it over, fix anything, then Save details.`);
       } else {
         setDescribeNotice(result.message ?? 'Gemini came back empty.');
       }

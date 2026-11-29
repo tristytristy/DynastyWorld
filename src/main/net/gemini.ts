@@ -49,22 +49,70 @@ const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 /** How long to wait for Google to finish processing an upload. A full game can take a few minutes. */
 const PROCESSING_TIMEOUT_MS = 10 * 60 * 1000;
 
-const DESCRIBE_SYSTEM = `You are watching a highlight clip from a college football video game (EA Sports College Football) dynasty, with its broadcast audio. Write the clip's play-by-play description for the uploader's video archive.
+/*
+  LIST FIRST, THEN WRITE (user report, 2026-11-29: drafts covered the scoring
+  plays and skipped the big non-scoring plays on the drives). The model could
+  see those plays fine — 1 frame/sec plus the commentary call covers a 5-second
+  completion — but the old prompt handed it the tagged scoring plays as an
+  "anchor" for the timeline and only asked for "notable" other plays, so it
+  wrote the touchdowns and compressed everything between them. Now it must
+  inventory EVERY play shown (the response schema puts the list before the
+  paragraph, so it's written first) and the paragraph is written from that
+  list; the save's scoring plays are demoted to a fact-check.
+*/
+const DESCRIBE_SYSTEM = `You are watching a highlight clip from a college football video game (EA Sports College Football) dynasty, with its broadcast audio. You will produce (1) a complete list of every play the clip shows, then (2) the clip's play-by-play description written from that list, for the uploader's video archive.
+
+A highlight reel only contains plays someone chose to keep. EVERY play shown belongs in the description — scoring or not: long completions, explosive runs, interceptions and fumbles, sacks, big hits, fourth-down stops, kick or punt returns, two-point tries, penalties that wiped out a big play. Never skip a play because it didn't score.
 
 Use EVERYTHING the clip gives you: the commentators' calls, the on-screen score bug (score, quarter, game clock, down and distance), and what you see on each play.
 
-STYLE (match this exactly — the uploader's own house style):
-- Chronological prose paragraphs, one play or sequence after another, like: "With 3:08 left in the 1st quarter, Tennessee QB George MacIntyre throws a quick slant over the middle to Tennessee WR Braylon Staley for a 4 yard touchdown pass, 14-0 Tennessee."
-- Name players as TEAM + POSITION + FULL NAME ("Clemson RB Gideon Davidson"). Give the quarter and game clock when visible, down and distance when shown, the yardage, how the play happened (route, coverage, cutback, stiff-arm, broken tackles, a great catch), and the score after every score.
-- Include notable non-scoring plays: big gains, turnovers (who threw it, who picked it), sacks, fourth-down stops.
+STEP 1 — "plays": go through the clip from start to finish and list each distinct play in order, one entry per snap shown: the clip time it starts (M:SS into the video), quarter and game clock and down-and-distance if the score bug shows them, the team with the ball, a one-to-two sentence summary (who, what, how, how many yards), and whether it scored. Count carefully — a cut between two plays is two entries.
+
+STEP 2 — "description": write the description from YOUR LIST, covering every entry in order. House style (match this exactly):
+- Chronological prose paragraphs, like: "With 3:08 left in the 1st quarter, Tennessee QB George MacIntyre throws a quick slant over the middle to Tennessee WR Braylon Staley for a 4 yard touchdown pass, 14-0 Tennessee." and "On the next Clemson drive, Clemson QB Christopher Vizzina takes the snap on 2nd and 10 and takes a deep shot down the right side into double coverage to Clemson WR T.J. Moore for a 48 yard completion over two Tennessee defenders."
+- Name players as TEAM + POSITION + FULL NAME ("Clemson RB Gideon Davidson"). Give the quarter and game clock when visible, down and distance when shown, the yardage, how the play happened (route, coverage, play action, cutback, stiff-arm, broken tackles, a great catch), and the score after every score.
+- Connect plays the way a fan retells a game ("On the very next play…", "Two plays later…", "After getting the ball back…").
 - End with one sentence on how it finished, if the clip shows it.
 
 ACCURACY:
 - Spell names exactly as in the ROSTERS. If you can't tell who made a play, describe them by team and position (and jersey number if visible) — never guess a name.
-- The FACTS FROM THE SAVE are verified: never contradict them. Use them to anchor your timeline.
+- The FACTS FROM THE SAVE are verified: never contradict them. The tagged scoring plays are a FACT-CHECK for names, times and scores — not an outline. The clip contains other plays too, and they all belong in your list and your description.
 - Describe only what the clip shows or the commentators say. No invented stats.
 
-Return ONLY the description text — no title, no preamble, no markdown.`;
+Plain text inside the JSON fields — no markdown.`;
+
+/** Enforced response shape. Property order puts the inventory first, so it's generated before the prose. */
+const DESCRIBE_SCHEMA = {
+  type: 'object',
+  properties: {
+    plays: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          clipTime: { type: 'string', description: 'M:SS into the video where the play starts' },
+          quarter: { type: 'string' },
+          gameClock: { type: 'string' },
+          downDistance: { type: 'string' },
+          team: { type: 'string', description: 'team with the ball' },
+          summary: { type: 'string' },
+          scoring: { type: 'boolean' },
+        },
+        required: ['clipTime', 'team', 'summary', 'scoring'],
+        propertyOrdering: ['clipTime', 'quarter', 'gameClock', 'downDistance', 'team', 'summary', 'scoring'],
+      },
+    },
+    description: { type: 'string' },
+  },
+  required: ['plays', 'description'],
+  propertyOrdering: ['plays', 'description'],
+};
+
+interface DescribedPlay {
+  clipTime?: string;
+  summary?: string;
+  scoring?: boolean;
+}
 
 function rosterLines(dynastyId: string, seasonId: number, teamNames: string[]): string {
   const players = getAllLeaguePlayers(dynastyId, seasonId) ?? [];
@@ -147,7 +195,7 @@ export async function watchAndDescribe(
     game
       ? `GAME: ${game.awayTeamName} at ${game.homeTeamName}, week ${game.week}${game.bowlName ? ` (${game.bowlName})` : ''}${game.homeScore != null && game.awayScore != null ? ` — final ${game.awayTeamName} ${game.awayScore}, ${game.homeTeamName} ${game.homeScore}` : ''}`
       : 'GAME: not tagged',
-    plays.length ? `SCORING PLAYS TAGGED IN THIS CLIP:\n${plays.map(playLine).join('\n')}` : '',
+    plays.length ? `SCORING PLAYS THE UPLOADER TAGGED (a fact-check for names, times and scores — NOT an outline; the clip shows other plays too):\n${plays.map(playLine).join('\n')}` : '',
     tagged.length ? `PLAYERS TAGGED BY THE UPLOADER: ${tagged.join(', ')}` : '',
     item.description ? `THE UPLOADER'S CURRENT NOTE (may be partial; the clip is the authority on what happens): ${item.description}` : '',
     teams.length ? `ROSTERS (spell names exactly like this):\n${rosterLines(dynastyId, seasonId, teams)}` : '',
@@ -173,12 +221,27 @@ export async function watchAndDescribe(
       return { ok: false, message: `Google couldn't process the clip${file.error?.message ? `: ${file.error.message}` : ''}.` };
     }
 
-    const request = (model: string) =>
+    const send = (model: string, withSchema: boolean) =>
       ai.models.generateContent({
         model,
         contents: [createPartFromUri(file.uri as string, file.mimeType ?? mimeType), `FACTS FROM THE SAVE:\n${facts}`],
-        config: { systemInstruction: DESCRIBE_SYSTEM },
+        config: {
+          systemInstruction: DESCRIBE_SYSTEM,
+          responseMimeType: 'application/json',
+          ...(withSchema ? { responseJsonSchema: DESCRIBE_SCHEMA } : {}),
+        },
       });
+    // If a model ever refuses the enforced schema, retry without it: the
+    // prompt still asks for the list first, so coverage survives.
+    const request = async (model: string) => {
+      try {
+        return await send(model, true);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/schema/i.test(msg) || /API key/i.test(msg)) throw err;
+        return send(model, false);
+      }
+    };
 
     let model = resolvedModel ?? PREFERRED_MODEL;
     let response;
@@ -193,11 +256,28 @@ export async function watchAndDescribe(
     }
     resolvedModel = model;
 
-    const description = (response.text ?? '')
-      .replace(/^```[a-z]*\n?|```$/gm, '')
-      .trim();
+    const raw = (response.text ?? '').trim();
+    let description = '';
+    let listed: DescribedPlay[] = [];
+    try {
+      const parsed = JSON.parse(raw.replace(/^```[a-z]*\n?|```$/gm, '')) as { plays?: DescribedPlay[]; description?: string };
+      listed = Array.isArray(parsed.plays) ? parsed.plays : [];
+      description = (parsed.description ?? '').trim();
+      // A list with no prose still beats nothing: stitch the summaries.
+      if (!description && listed.length) description = listed.map((p) => p.summary ?? '').filter(Boolean).join(' ');
+    } catch {
+      // Not JSON after all — treat the reply as the description itself.
+      description = raw.replace(/^```[a-z]*\n?|```$/gm, '').trim();
+    }
     if (!description) return { ok: false, message: 'Gemini watched the clip but wrote nothing back. Try again.' };
-    return { ok: true, description, model };
+    const scoring = listed.filter((p) => p.scoring === true).length;
+    return {
+      ok: true,
+      description,
+      model,
+      playsListed: listed.length || undefined,
+      nonScoringPlays: listed.length ? listed.length - scoring : undefined,
+    };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     // Only blame the key when GOOGLE says so — a bare 403 can just as well be

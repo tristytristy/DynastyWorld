@@ -127,6 +127,9 @@ export interface NetDescribeResult {
   description?: string;
   /** Which Gemini model wrote it (shown in the notice). */
   model?: string;
+  /** How many plays Gemini listed from the clip, and how many didn't score — shown so coverage is visible. */
+  playsListed?: number;
+  nonScoringPlays?: number;
 }
 
 /** The form's CURRENT tags, so Watch & describe works before the user saves. */
