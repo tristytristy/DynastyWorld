@@ -53,6 +53,7 @@ import { getSaveRivals, getLeagueRivalries } from '../../database/getSaveRivals'
 import { getNcaaHub } from '../../database/getNcaaHub';
 import { getHistory } from '../../database/getHistory';
 import { getLeagueHistory, type LeagueHistoryView } from '../../database/getLeagueHistory';
+import { getRecordBook, type RecordBookView } from '../../database/getRecordBook';
 import { getRoster } from '../../database/getRoster';
 import { getPlayerStats } from '../../database/getPlayerStats';
 import { getTeamStats } from '../../database/getTeamStats';
@@ -241,6 +242,10 @@ export function registerDatabaseHandlers(): void {
 
   ipcMain.handle(IPC.db.getLeagueHistory, (_event, dynastyId: string): LeagueHistoryView => {
     return getLeagueHistory(dynastyId);
+  });
+
+  ipcMain.handle(IPC.db.getRecordBook, (_event, dynastyId: string, team?: string | null): RecordBookView => {
+    return getRecordBook(dynastyId, typeof team === 'string' && team ? team : null);
   });
 
   ipcMain.handle(IPC.db.deleteDynasty, async (_event, dynastyId: string): Promise<void> => {

@@ -9,8 +9,9 @@ import type {
 export type { TeamAllTimeData, TeamHistorySeasonData, TeamStatRecordData };
 
 import type { LeagueHistoryView } from '../database/getLeagueHistory';
+import type { RecordBookView, RecordCategory, RecordEntry, RecordAlert, RecordScope } from '../database/getRecordBook';
 
-export type { LeagueHistoryView };
+export type { LeagueHistoryView, RecordBookView, RecordCategory, RecordEntry, RecordAlert, RecordScope };
 
 import type { PortraitBuild, PortraitSkinTone, PortraitType } from './portraitTaxonomy';
 
@@ -3181,6 +3182,8 @@ export interface DynastyApi {
     getHistory: (dynastyId: string) => Promise<ProgramHistoryOverview | null>;
     /** The league-wide champions timeline + all-time program table (League History page). */
     getLeagueHistory: (dynastyId: string) => Promise<LeagueHistoryView>;
+    /** The dynasty-era record book computed from every box score; `team` cuts it to one program. */
+    getRecordBook: (dynastyId: string, team?: string | null) => Promise<RecordBookView>;
     deleteDynasty: (dynastyId: string) => Promise<void>;
     getSeasons: (dynastyId: string) => Promise<SeasonSummary[]>;
     getRoster: (dynastyId: string, seasonId?: number) => Promise<RosterPlayer[] | null>;

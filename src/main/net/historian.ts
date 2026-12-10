@@ -1,4 +1,5 @@
 import { getSeasonsByDynasty, getSnapshot } from '../../database/helpers';
+import { recordBookText } from '../../database/getRecordBook';
 import { getLeagueScores } from '../../database/getLeagueScores';
 import { getStandings } from '../../database/getStandings';
 import { getNationalStatLeaders } from '../../database/getNationalStatLeaders';
@@ -264,7 +265,10 @@ function buildBoxScoreMemory(dynastyId: string, question: string): string {
   // gets the big-game counts (cheap, and they answer "most X-yard games").
   const window = stretchWindowFor(question);
   const stretches = window ? bestStretchesText(all, window) : '';
-  return `${stretches}${bigGameCountsText(all)}${standouts}${playerLogs}${teamLogs}`;
+  // The computed record book, always ("what's the single-season TD record?"),
+  // plus the program book of any team the question names.
+  const records = `${recordBookText(dynastyId, 5)}${teams.slice(0, 2).map((t) => recordBookText(dynastyId, 3, t)).join('')}`;
+  return `${stretches}${bigGameCountsText(all)}${records}${standouts}${playerLogs}${teamLogs}`;
 }
 
 export async function askHistorian(dynastyId: string, question: string): Promise<NetGenerateResult> {

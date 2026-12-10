@@ -24,6 +24,8 @@ export interface GamePerformance {
   name: string;
   position: string;
   team: string;
+  /** The save's team index (opens the right league roster from a player card). */
+  teamIndex: number;
   opponent: string;
   /** "W 38-14" from the player's side; null if the game row couldn't be resolved. */
   result: string | null;
@@ -66,6 +68,7 @@ export function seasonPerformances(dynastyId: string, seasonId: number): GamePer
         name: `${entry.firstName ?? ''} ${entry.lastName ?? ''}`.trim() || `Player ${entry.playerId}`,
         position: entry.position ?? '',
         team: isHome ? game.homeTeamName : game.awayTeamName,
+        teamIndex: isHome ? game.homeTeamIndex : game.awayTeamIndex,
         opponent: isHome ? game.awayTeamName : game.homeTeamName,
         result: `${us > them ? 'W' : us < them ? 'L' : 'T'} ${us}-${them}`,
         isPostseason: Boolean(game.bowlName) || game.isNationalChampionship,

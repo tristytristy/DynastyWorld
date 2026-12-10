@@ -3,6 +3,7 @@ import { getLeagueHistory } from '../../database/getLeagueHistory';
 import { seasonLedger } from './seasonDigest';
 import { dynastyPerformances, mentionedPlayers, playerGameLogsText, seasonStandoutsText, statLine, type GamePerformance } from './playerGames';
 import type { TeamHistoryData } from '../../extractors/extract-team-history';
+import { asksAboutRecords, recordBookText } from '../../database/getRecordBook';
 
 /**
  * THE WHOLE DYNASTY, FOR EVERY CONVERSATION (user report, 2026-12-10): in
@@ -16,6 +17,7 @@ import type { TeamHistoryData } from '../../extractors/extract-team-history';
  *   a named player    his game-by-game career across EVERY season, with totals
  *   a named season    that year's results ledger and standout games
  *   a named team      its year-by-year record and its best games of the dynasty
+ *   "record" talk     the computed dynasty record book (and named programs' books)
  */
 
 /** One line per archived season — the shared memory every regular has. */
@@ -118,7 +120,8 @@ export function dynastyMemoryText(dynastyId: string, currentSeasonYear: number, 
   }
 
   const dynastyYears = new Set(getSeasonsByDynasty(dynastyId).map((s) => s.seasonYear));
-  const teamBlocks = mentionedTeams(focusText, all).map((team) => {
+  const teams = mentionedTeams(focusText, all);
+  const teamBlocks = teams.map((team) => {
     const best = all
       .filter((p) => p.team === team)
       .sort((a, b) => b.impact - a.impact)
@@ -129,6 +132,13 @@ export function dynastyMemoryText(dynastyId: string, currentSeasonYear: number, 
   });
   if (teamBlocks.some(Boolean)) {
     blocks.push(`\n\nTEAMS THIS CONVERSATION NAMES (their whole dynasty history):\n${teamBlocks.filter(Boolean).join('\n\n')}`);
+  }
+
+  // "Is that a record?" / "most TDs ever": hand over the computed book
+  // instead of letting the thread guess. Named programs get their own top 2.
+  if (asksAboutRecords(focusText)) {
+    blocks.push(recordBookText(dynastyId, 3));
+    for (const team of teams.slice(0, 2)) blocks.push(recordBookText(dynastyId, 2, team));
   }
 
   return blocks.filter(Boolean).join('');

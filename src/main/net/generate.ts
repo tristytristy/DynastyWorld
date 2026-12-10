@@ -24,6 +24,7 @@ import { getAllLeaguePlayers } from '../../database/getLeagueRoster';
 import type { NetAccount, NetCaptionResult, NetClipInfo, NetGenerateResult, NetPost } from '../../shared/netTypes';
 import { gameLeadersText } from './playerGames';
 import { dynastyMemoryText } from './dynastyMemory';
+import { recordAlertsText } from '../../database/getRecordBook';
 
 /** Feed replies can be asked about any season, not just this one (user report, 2026-12-10). */
 const PAST_SEASONS_NOTE =
@@ -181,7 +182,7 @@ export async function generateWeek(
     try {
       const out = await generateJson<ModelWeek>(
         WEEK_SYSTEM,
-        `CAST:\n${castPrompt([...FIXED_CAST, ...ctx.teamsInTheNews.map(fanFor)])}\n\nTHIS WEEK'S DATA:\n${JSON.stringify(ctx, null, 1)}${memoryDigest(dynastyId)}${neutralNote(ctx)}${realHistoryNote(ctx.firstSeasonYear)}`,
+        `CAST:\n${castPrompt([...FIXED_CAST, ...ctx.teamsInTheNews.map(fanFor)])}\n\nTHIS WEEK'S DATA:\n${JSON.stringify(ctx, null, 1)}${memoryDigest(dynastyId)}${recordAlertsText(dynastyId, seasonId, ctx.week)}${neutralNote(ctx)}${realHistoryNote(ctx.firstSeasonYear)}`,
         6000,
       );
       drafts = (out.posts ?? []).map((p) => ({

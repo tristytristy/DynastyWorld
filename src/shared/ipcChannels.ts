@@ -22,6 +22,7 @@ export const IPC = {
     getNcaaHub: 'db:getNcaaHub',
     getHistory: 'db:getHistory',
     getLeagueHistory: 'db:getLeagueHistory',
+    getRecordBook: 'db:getRecordBook',
     deleteDynasty: 'db:deleteDynasty',
     getSeasons: 'db:getSeasons',
     getRoster: 'db:getRoster',

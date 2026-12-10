@@ -8,6 +8,7 @@ import { realHistoryNote } from './canon';
 import { sanitizeTubeCitations, seasonLedger, seasonPhaseNote, seasonTubeLibrary } from './seasonDigest';
 import { gameLeadersText, seasonStandoutsText } from './playerGames';
 import { dynastyMemoryText, dynastyTimelineText } from './dynastyMemory';
+import { recordAlertsText } from '../../database/getRecordBook';
 import { getDynastyById } from '../../database/helpers';
 import {
   clearWeekThreads,
@@ -390,7 +391,7 @@ export async function generateBoardWeek(
       const population = boardPopulation(dynastyId);
       const out = await generateJson<{ newUsers?: ModelUser[]; threads: ModelThread[]; lateReplies?: ModelLateReply[] }>(
         BOARD_WEEK_SYSTEM,
-        `POPULATION (existing posters):\n${population.map((a) => `${a.handle} (${a.displayName}): ${a.persona}`).join('\n')}\n\nFEATURED GAMES (one [Post Game Thread] each, exact titles):\n${gameList}${filmRoomSection}${unansweredSection}\n\nWEEK CONTEXT:\n${JSON.stringify(ctx, null, 1)}${seasonLedger(dynastyId, seasonId, ctx.userTeam)}${seasonStandoutsText(dynastyId, seasonId, 24)}${dynastyTimelineText(dynastyId)}${seasonPhaseNote(seasonId)}${boardMemory(dynastyId)}${ctx.neutral ? '\n\nNOTE: This dynasty is run by a NEUTRAL COMMISSIONER \u2014 no team is "the user\'s team". The board covers the nation; do not treat any fanbase as the home crowd.' : ''}${realHistoryNote(ctx.firstSeasonYear)}${humanFlairLine(dynastyId)}`,
+        `POPULATION (existing posters):\n${population.map((a) => `${a.handle} (${a.displayName}): ${a.persona}`).join('\n')}\n\nFEATURED GAMES (one [Post Game Thread] each, exact titles):\n${gameList}${filmRoomSection}${unansweredSection}\n\nWEEK CONTEXT:\n${JSON.stringify(ctx, null, 1)}${seasonLedger(dynastyId, seasonId, ctx.userTeam)}${seasonStandoutsText(dynastyId, seasonId, 24)}${recordAlertsText(dynastyId, seasonId, ctx.week)}${dynastyTimelineText(dynastyId)}${seasonPhaseNote(seasonId)}${boardMemory(dynastyId)}${ctx.neutral ? '\n\nNOTE: This dynasty is run by a NEUTRAL COMMISSIONER \u2014 no team is "the user\'s team". The board covers the nation; do not treat any fanbase as the home crowd.' : ''}${realHistoryNote(ctx.firstSeasonYear)}${humanFlairLine(dynastyId)}`,
         24000, // a playoff week carries up to 7 threads with effortpost-length comments
       );
       installBoardUsers(dynastyId, out.newUsers ?? []);
