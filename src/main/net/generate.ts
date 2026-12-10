@@ -23,6 +23,11 @@ import { getLeagueScores } from '../../database/getLeagueScores';
 import { getAllLeaguePlayers } from '../../database/getLeagueRoster';
 import type { NetAccount, NetCaptionResult, NetClipInfo, NetGenerateResult, NetPost } from '../../shared/netTypes';
 import { gameLeadersText } from './playerGames';
+import { dynastyMemoryText } from './dynastyMemory';
+
+/** Feed replies can be asked about any season, not just this one (user report, 2026-12-10). */
+const PAST_SEASONS_NOTE =
+  '\n\nPAST SEASONS: the DYNASTY TIMELINE, CAREER GAME LOGS, PAST season ledgers and TEAMS blocks above are this universe\'s real history. Asked about an earlier season or an old player, answer from them with the year attached — never with this season\'s facts — and never claim not to remember what they contain.';
 
 /**
  * Generation orchestrator: builds the week's context from the archive, asks
@@ -253,7 +258,7 @@ export async function replyToUserPost(
     try {
       replies = await generateJson<{ handle: string; body: string; likes?: number }[]>(
         REPLY_SYSTEM.replace('{HANDLE}', userHandleOf(dynastyId, userAccountId)),
-        `CAST:\n${castPrompt([...FIXED_CAST, ...ctx.teamsInTheNews.map(fanFor)])}\n\nWEEK DATA:\n${JSON.stringify(ctx, null, 1)}${memoryDigest(dynastyId)}${neutralNote(ctx)}${realHistoryNote(ctx.firstSeasonYear)}\n\nUSER POST:\n${body}`,
+        `CAST:\n${castPrompt([...FIXED_CAST, ...ctx.teamsInTheNews.map(fanFor)])}\n\nWEEK DATA:\n${JSON.stringify(ctx, null, 1)}${memoryDigest(dynastyId)}${dynastyMemoryText(dynastyId, ctx.seasonYear, body)}${PAST_SEASONS_NOTE}${neutralNote(ctx)}${realHistoryNote(ctx.firstSeasonYear)}\n\nUSER POST:\n${body}`,
         1500,
       ).then((rs) => rs.map((r) => ({ handle: r.handle, body: r.body, likes: r.likes ?? 0 })));
       engine = 'claude';
@@ -499,7 +504,7 @@ export async function replyInThread(
     try {
       replies = await generateJson<{ handle: string; body: string; likes?: number }[]>(
         THREAD_SYSTEM.replace('{HANDLE}', userHandleOf(dynastyId, userAccountId)),
-        `CAST:\n${castPrompt([...FIXED_CAST, ...ctx.teamsInTheNews.map(fanFor)])}\n\nWEEK DATA:\n${JSON.stringify(ctx, null, 1)}${memoryDigest(dynastyId)}${neutralNote(ctx)}${realHistoryNote(ctx.firstSeasonYear)}\n\nTHREAD (oldest first):\n${transcript}`,
+        `CAST:\n${castPrompt([...FIXED_CAST, ...ctx.teamsInTheNews.map(fanFor)])}\n\nWEEK DATA:\n${JSON.stringify(ctx, null, 1)}${memoryDigest(dynastyId)}${dynastyMemoryText(dynastyId, ctx.seasonYear, transcript)}${PAST_SEASONS_NOTE}${neutralNote(ctx)}${realHistoryNote(ctx.firstSeasonYear)}\n\nTHREAD (oldest first):\n${transcript}`,
         1200,
       ).then((rs) => rs.map((r) => ({ handle: r.handle, body: r.body, likes: r.likes ?? 0 })));
       engine = 'claude';

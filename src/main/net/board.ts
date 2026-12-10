@@ -6,7 +6,8 @@ import { listMediaForGame } from '../../database/media';
 import { CFP_ROUND_NAMES } from '../../shared/cfpBowls';
 import { realHistoryNote } from './canon';
 import { sanitizeTubeCitations, seasonLedger, seasonPhaseNote, seasonTubeLibrary } from './seasonDigest';
-import { gameLeadersText, mentionedPlayers, playerGameLogsText, seasonPerformances, seasonStandoutsText } from './playerGames';
+import { gameLeadersText, seasonStandoutsText } from './playerGames';
+import { dynastyMemoryText, dynastyTimelineText } from './dynastyMemory';
 import { getDynastyById } from '../../database/helpers';
 import {
   clearWeekThreads,
@@ -389,7 +390,7 @@ export async function generateBoardWeek(
       const population = boardPopulation(dynastyId);
       const out = await generateJson<{ newUsers?: ModelUser[]; threads: ModelThread[]; lateReplies?: ModelLateReply[] }>(
         BOARD_WEEK_SYSTEM,
-        `POPULATION (existing posters):\n${population.map((a) => `${a.handle} (${a.displayName}): ${a.persona}`).join('\n')}\n\nFEATURED GAMES (one [Post Game Thread] each, exact titles):\n${gameList}${filmRoomSection}${unansweredSection}\n\nWEEK CONTEXT:\n${JSON.stringify(ctx, null, 1)}${seasonLedger(dynastyId, seasonId, ctx.userTeam)}${seasonStandoutsText(dynastyId, seasonId, 24)}${seasonPhaseNote(seasonId)}${boardMemory(dynastyId)}${ctx.neutral ? '\n\nNOTE: This dynasty is run by a NEUTRAL COMMISSIONER \u2014 no team is "the user\'s team". The board covers the nation; do not treat any fanbase as the home crowd.' : ''}${realHistoryNote(ctx.firstSeasonYear)}${humanFlairLine(dynastyId)}`,
+        `POPULATION (existing posters):\n${population.map((a) => `${a.handle} (${a.displayName}): ${a.persona}`).join('\n')}\n\nFEATURED GAMES (one [Post Game Thread] each, exact titles):\n${gameList}${filmRoomSection}${unansweredSection}\n\nWEEK CONTEXT:\n${JSON.stringify(ctx, null, 1)}${seasonLedger(dynastyId, seasonId, ctx.userTeam)}${seasonStandoutsText(dynastyId, seasonId, 24)}${dynastyTimelineText(dynastyId)}${seasonPhaseNote(seasonId)}${boardMemory(dynastyId)}${ctx.neutral ? '\n\nNOTE: This dynasty is run by a NEUTRAL COMMISSIONER \u2014 no team is "the user\'s team". The board covers the nation; do not treat any fanbase as the home crowd.' : ''}${realHistoryNote(ctx.firstSeasonYear)}${humanFlairLine(dynastyId)}`,
         24000, // a playoff week carries up to 7 threads with effortpost-length comments
       );
       installBoardUsers(dynastyId, out.newUsers ?? []);
@@ -535,6 +536,7 @@ const BOARD_ANSWER_RULES = `ANSWERING A REAL QUESTION — when a post asks for s
 - At least TWO answers are long (80-220 words): a ranked top-3/top-5 with a sentence or two of reasoning per pick, or a single case argued across paragraphs. A few more are mid-size (2-4 sentences). Short one-liners belong mostly in the nested replies (agreement, "forgot about that one", "no way, the ___ game was better because ___").
 - When a comment discusses an upload, put [tube:ID] right after that sentence (ids from the DYNASTYTUBE list only).
 - Casual posts (jokes, shitposts, hot takes with no question) keep the normal board mix: mostly short, one or two mid-size, reddit energy.
+PAST SEASONS: this board has been around for the whole dynasty. The DYNASTY TIMELINE, the CAREER GAME LOGS, any PAST season ledger and the TEAMS blocks are this universe's real history — when a thread asks about an earlier season, a player from years ago, or a program's past, answer from those, with the year attached ("Rudnick in 2030 threw for…"). Regulars remember the old days the way real fans do. Never answer a question about a past season with this season's facts, and don't claim you can't remember something those blocks contain.
 PLAYER STATS: when a comment talks about a player's game or season, use the real numbers from STANDOUT INDIVIDUAL GAMES and the GAME LOGS ("he went 24/31 for 356 against them") — the receipts are what make an argument land. Never invent a stat line; if a number isn't listed, talk about it without one.
 GENERAL: lowercase fine, "lol" fine, not everyone is clever — length comes from having something to say, never from performing. Callbacks must name what actually happened — never a bare year. Never invent results; every fact comes from the data. Reddit-shaped likes. Use only the given usernames as authors.`;
 
@@ -569,22 +571,20 @@ function boardKnowledge(
   dynastyId: string,
   seasonId: number,
   ctx: NonNullable<ReturnType<typeof buildWeekContext>>,
-  /** The thread text being answered — any player it names gets his full game log attached. */
+  /**
+   * The thread text being answered. Players, seasons and teams it names are
+   * looked up across the WHOLE dynasty, not just this season (a 2038 thread
+   * about a 2030 quarterback must find him).
+   */
   focusText = '',
 ): { text: string; tubeIds: Set<number> } {
   const tube = seasonTubeLibrary(dynastyId, seasonId);
-  const perfs = seasonPerformances(dynastyId, seasonId);
-  const named = focusText ? mentionedPlayers(focusText, perfs) : [];
-  const playerLogs = playerGameLogsText(
-    named,
-    perfs,
-    'GAME LOGS FOR PLAYERS NAMED IN THIS THREAD (every game this season, real box scores — use them when discussing these players):',
-  );
+  const history = dynastyMemoryText(dynastyId, ctx.seasonYear, focusText);
   const neutral = ctx.neutral
     ? '\n\nNOTE: This dynasty is run by a NEUTRAL COMMISSIONER — no team is "the user\'s team". The board covers the nation.'
     : '';
   return {
-    text: `THIS WEEK:\n${JSON.stringify(ctx, null, 1)}${seasonLedger(dynastyId, seasonId, ctx.userTeam)}${seasonStandoutsText(dynastyId, seasonId)}${playerLogs}${tube.text}${seasonPhaseNote(seasonId)}${boardMemory(dynastyId)}${neutral}${realHistoryNote(ctx.firstSeasonYear)}${humanFlairLine(dynastyId)}`,
+    text: `THIS WEEK:\n${JSON.stringify(ctx, null, 1)}${seasonLedger(dynastyId, seasonId, ctx.userTeam)}${seasonStandoutsText(dynastyId, seasonId)}${history}${tube.text}${seasonPhaseNote(seasonId)}${boardMemory(dynastyId)}${neutral}${realHistoryNote(ctx.firstSeasonYear)}${humanFlairLine(dynastyId)}`,
     tubeIds: tube.ids,
   };
 }
