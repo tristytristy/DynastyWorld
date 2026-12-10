@@ -929,7 +929,8 @@ export interface TeamHistoryView {
   yearSchoolEstablished: number;
   yearProgramStarted: number;
   allTime: TeamAllTimeData | null;
-  seasons: TeamHistorySeasonData[];
+  /** `postseasonLabel`: the real postseason game when the archive has it ("Alamo Bowl — Win"); see shared/yearRowPostseason.ts. */
+  seasons: (TeamHistorySeasonData & { postseasonLabel: string | null })[];
   careerRecords: TeamStatRecordData[];
   seasonRecords: TeamStatRecordData[];
 }

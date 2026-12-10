@@ -5,6 +5,7 @@ import { CollapsibleSection } from '../ui/CollapsibleSection';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { TeamLogo } from './TeamLogo';
 import type { TeamHistorySeasonData, TeamHistoryView, TeamStatRecordData } from '../../../shared/types';
+import { readYearRowPostseason } from '../../../shared/yearRowPostseason';
 
 /**
  * A school's real history — every school's, not just the one being coached.
@@ -57,18 +58,14 @@ function formatRecord(wins: number, losses: number, ties: number): string {
   return ties > 0 ? `${wins}-${losses}-${ties}` : `${wins}-${losses}`;
 }
 
-/** "SemiFinals_Win" / "Loss" → something a person reads. */
-function humanResult(raw: string): string {
-  return raw.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
-}
-
-/** The furthest a team got that year, or null when the season ended in the regular season. */
-function postseason(season: TeamHistorySeasonData): string | null {
-  if (season.nationalResult) return `National Championship — ${humanResult(season.nationalResult)}`;
-  if (season.semiFinalResult) return `Semifinal — ${humanResult(season.semiFinalResult)}`;
-  if (season.quarterFinalResult) return `Quarterfinal — ${humanResult(season.quarterFinalResult)}`;
-  if (season.firstRoundResult) return `First round — ${humanResult(season.firstRoundResult)}`;
-  return null;
+/**
+ * The furthest a team got that year, or null when the season ended in the
+ * regular season. The main process labels it from the season's real games
+ * when the archive has them; the fallback reads the save's year-row, whose
+ * "first round" slot holds ordinary bowls too (shared/yearRowPostseason.ts).
+ */
+function postseason(season: TeamHistorySeasonData & { postseasonLabel?: string | null }): string | null {
+  return season.postseasonLabel ?? readYearRowPostseason(season).label;
 }
 
 function RecordBook({ records }: { records: TeamStatRecordData[] }) {

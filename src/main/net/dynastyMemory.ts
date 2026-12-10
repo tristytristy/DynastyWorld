@@ -1,6 +1,7 @@
 import { getSeasonsByDynasty, getSnapshot } from '../../database/helpers';
 import { getLeagueHistory } from '../../database/getLeagueHistory';
 import { getLeagueScores } from '../../database/getLeagueScores';
+import { readYearRowPostseason } from '../../shared/yearRowPostseason';
 import { seasonLedger } from './seasonDigest';
 import { dynastyPerformances, mentionedPlayers, playerGameLogsText, seasonStandoutsText, statLine, type GamePerformance } from './playerGames';
 import type { TeamHistoryData } from '../../extractors/extract-team-history';
@@ -112,15 +113,8 @@ export function teamHistoryText(dynastyId: string, team: string, dynastyYears: S
     .sort((a, b) => a.year - b.year)
     .map((y) => {
       const games = postseasonFromScores(dynastyId, seasonIdByYear.get(y.year), team);
-      const fallback = y.nationalResult
-        ? `national championship ${y.nationalResult === 'Win' ? 'WON' : 'lost'}`
-        : y.semiFinalResult
-          ? `CFP semifinal ${y.semiFinalResult === 'Win' ? 'won' : 'lost'}`
-          : y.quarterFinalResult
-            ? `CFP quarterfinal ${y.quarterFinalResult === 'Win' ? 'won' : 'lost'}`
-            : y.firstRoundResult
-              ? `first postseason game (bowl or CFP first round) ${y.firstRoundResult === 'Win' ? 'won' : 'lost'}`
-              : '';
+      const read = readYearRowPostseason(y).label;
+      const fallback = read ? `postseason: ${read}` : '';
       const post = games === null ? fallback : games ? `postseason: ${games}` : 'no postseason';
       return `${y.year}: ${y.wins}-${y.losses} (${y.conferenceWins}-${y.conferenceLosses} ${y.conferenceName})${y.finalMediaRank ? `, final #${y.finalMediaRank}` : ''}${y.wonConferenceChampionship ? ', conference champions' : ''}${post ? `, ${post}` : ''}${y.coachName ? ` — coach ${y.coachName}` : ''}`;
     });
