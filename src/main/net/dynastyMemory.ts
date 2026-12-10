@@ -1,5 +1,6 @@
 import { getSeasonsByDynasty, getSnapshot } from '../../database/helpers';
 import { getLeagueHistory } from '../../database/getLeagueHistory';
+import { getLeagueScores } from '../../database/getLeagueScores';
 import { seasonLedger } from './seasonDigest';
 import { dynastyPerformances, mentionedPlayers, playerGameLogsText, seasonStandoutsText, statLine, type GamePerformance } from './playerGames';
 import type { TeamHistoryData } from '../../extractors/extract-team-history';
@@ -67,28 +68,61 @@ function mentionedTeams(text: string, perfs: GamePerformance[]): string[] {
   return found.slice(0, 3);
 }
 
-/** A team's dynasty years from the save's own program history: record, rank, titles, playoff finish. */
-function teamHistoryText(dynastyId: string, team: string, dynastyYears: Set<number>): string {
-  const newest = getSeasonsByDynasty(dynastyId)
-    .filter((s) => s.hasFullData)
-    .sort((a, b) => b.seasonYear - a.seasonYear)[0];
+/**
+ * A team's postseason games in one season, from the scoreboard: "Alamo Bowl W
+ * 39-27 vs Houston; CFP First Round L 23-31 vs Indiana". Null when that season
+ * has no schedule snapshot.
+ */
+function postseasonFromScores(dynastyId: string, seasonId: number | undefined, team: string): string | null {
+  if (seasonId === undefined) return null;
+  const scores = getLeagueScores(dynastyId, seasonId);
+  if (!scores) return null;
+  return scores.games
+    .filter((g) => (g.bowlName || g.isNationalChampionship) && g.homeScore !== null && g.awayScore !== null && (g.homeTeamName === team || g.awayTeamName === team))
+    .sort((a, b) => a.week - b.week)
+    .map((g) => {
+      const home = g.homeTeamName === team;
+      const us = (home ? g.homeScore : g.awayScore)!;
+      const them = (home ? g.awayScore : g.homeScore)!;
+      return `${g.isNationalChampionship ? 'National Championship' : g.bowlName} ${us > them ? 'W' : us < them ? 'L' : 'T'} ${us}-${them} vs ${home ? g.awayTeamName : g.homeTeamName}`;
+    })
+    .join('; ');
+}
+
+/**
+ * A team's dynasty years from the save's own program history: record, rank,
+ * titles, postseason.
+ *
+ * The save files a team's FIRST postseason game under "first round" whether it
+ * was the CFP first round or an ordinary bowl (measured, 2026-12-10: Akron's
+ * Salute to Veterans Bowl loss, Alabama's Gasparilla win and Texas State's
+ * Alamo win all sit in firstRoundResult). So postseason games come from the
+ * scoreboard by name; the save's fields are only a fallback, and there the
+ * first-round slot is called what it is — "first postseason game".
+ */
+export function teamHistoryText(dynastyId: string, team: string, dynastyYears: Set<number>): string {
+  const seasons = getSeasonsByDynasty(dynastyId);
+  const newest = seasons.filter((s) => s.hasFullData).sort((a, b) => b.seasonYear - a.seasonYear)[0];
   const history = newest ? getSnapshot<TeamHistoryData[]>(newest.id, 'teamHistory') ?? [] : [];
   const program = history.find((t) => t.teamName === team);
   if (!program) return '';
+  const seasonIdByYear = new Map(seasons.map((s) => [s.seasonYear, s.id]));
   const rows = program.seasons
     .filter((y) => dynastyYears.has(y.year) && y.wins + y.losses > 0)
     .sort((a, b) => a.year - b.year)
     .map((y) => {
-      const playoff = y.nationalResult
+      const games = postseasonFromScores(dynastyId, seasonIdByYear.get(y.year), team);
+      const fallback = y.nationalResult
         ? `national championship ${y.nationalResult === 'Win' ? 'WON' : 'lost'}`
         : y.semiFinalResult
           ? `CFP semifinal ${y.semiFinalResult === 'Win' ? 'won' : 'lost'}`
           : y.quarterFinalResult
             ? `CFP quarterfinal ${y.quarterFinalResult === 'Win' ? 'won' : 'lost'}`
             : y.firstRoundResult
-              ? `CFP first round ${y.firstRoundResult === 'Win' ? 'won' : 'lost'}`
+              ? `first postseason game (bowl or CFP first round) ${y.firstRoundResult === 'Win' ? 'won' : 'lost'}`
               : '';
-      return `${y.year}: ${y.wins}-${y.losses} (${y.conferenceWins}-${y.conferenceLosses} ${y.conferenceName})${y.finalMediaRank ? `, final #${y.finalMediaRank}` : ''}${y.wonConferenceChampionship ? ', conference champions' : ''}${playoff ? `, ${playoff}` : ''}${y.coachName ? ` — coach ${y.coachName}` : ''}`;
+      const post = games === null ? fallback : games ? `postseason: ${games}` : 'no postseason';
+      return `${y.year}: ${y.wins}-${y.losses} (${y.conferenceWins}-${y.conferenceLosses} ${y.conferenceName})${y.finalMediaRank ? `, final #${y.finalMediaRank}` : ''}${y.wonConferenceChampionship ? ', conference champions' : ''}${post ? `, ${post}` : ''}${y.coachName ? ` — coach ${y.coachName}` : ''}`;
     });
   return rows.length ? `${team} by season:\n${rows.join('\n')}` : '';
 }

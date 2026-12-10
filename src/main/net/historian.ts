@@ -6,7 +6,8 @@ import { getNationalStatLeaders } from '../../database/getNationalStatLeaders';
 import { listAllResolvedMedia } from '../../database/media';
 import { ensureAccounts, insertPosts } from '../../database/dynastyNet';
 import { withBatchedPersist } from '../../database/init';
-import { generateJson, hasLiveEngine, NetClaudeError } from './claude';
+import { generateJsonWithTools, hasLiveEngine, NetClaudeError } from './claude';
+import { ARCHIVE_TOOLS, runArchiveTool } from './archiveTools';
 import { realHistoryAnalysisNote } from './canon';
 import {
   bestStretchesText,
@@ -49,6 +50,7 @@ RULES:
 - Structure the answer as an article: a strong opening, clear sections or a countdown when the question calls for a ranking, and a closing line worth quoting.
 - FOOTAGE CITATIONS: the DYNASTYTUBE INDEX lists every uploaded highlight with its id, description, game, and tagged players. When your article discusses a team, game, or player that has a matching upload, cite it inline by placing the marker [tube:ID] immediately after the sentence it supports. Only cite ids from the index — never invent footage, and don't force a citation where none fits.
 - BOX SCORES: the app holds a box score line for EVERY player in EVERY synced game, and computes answers from all of it for you: BEST N-GAME STRETCHES and BIG-GAME COUNTS are COMPLETE leaderboards over every logged game (trust them as exhaustive — never tell the reader the archive can't verify consecutive games or only holds a sample); each season's STANDOUT INDIVIDUAL GAMES; full GAME LOGS for any player the question names; TEAM PERFORMANCE LOGS for any team it names. Use them: the stat line, the opponent, the week, the result ("he threw for 412 and four scores in the Week 9 shootout at Ole Miss"). Game totals are how a career or a season is remembered. Never invent a stat line that isn't in the data.
+- RESEARCH TOOLS: THE ARCHIVE text below is a SUMMARY (champions, standings, national top-fives, standout games). The full archive is behind your tools, and it is much bigger: every coach on every staff in every synced season (search_archive, coach_career, team_history), every player's complete season-by-season totals and game log, not just national leaders (player_career), any stat ranked any way — any season, any program, up to 50 deep (stat_leaders), and any team-season or league season in full (team_season, season_overview). Look things up before you write: verify each coach's tenure and record, each player's numbers, and any ranking you build. NEVER tell the reader the archive "doesn't record", "only keeps" or "can't confirm" something until you have tried the tools for it; if a lookup truly comes back empty (e.g. a history-only season with no box scores), say exactly what is missing. Call several tools in one turn when the lookups are independent. When your research is done, write the article.
 - Plain text only otherwise (no markdown headers with #; use short ALL-CAPS section labels or numbered entries instead).
 
 Respond with JSON only:
@@ -188,11 +190,11 @@ function buildArchivePack(dynastyId: string): string {
     }
   }
 
-  if (summaryLines.length) sections.push(`CHAMPIONS AND TITLE GAMES:\n${summaryLines.join('\n')}`);
+  if (summaryLines.length) sections.push(`CHAMPIONS AND TITLE GAMES (head coach shown for champions only here — every other coach is in coach_career / team_history):\n${summaryLines.join('\n')}`);
   if (postseasonLines.length) sections.push(`POSTSEASON RESULTS (conference championships, bowls, CFP):\n${postseasonLines.join('\n')}`);
   if (standingsLines.length) sections.push(`FINAL STANDINGS BY CONFERENCE:\n${standingsLines.join('\n')}`);
   if (statLines.length) sections.push(`NATIONAL TEAM STAT LEADERS (from the record book):\n${statLines.join('\n')}`);
-  if (leaderLines.length) sections.push(`NATIONAL PLAYER STAT LEADERS:\n${leaderLines.join('\n')}`);
+  if (leaderLines.length) sections.push(`NATIONAL PLAYER STAT LEADERS (top 5 per season only — use stat_leaders and player_career for everyone else):\n${leaderLines.join('\n')}`);
   if (coachLines.length) sections.push(`THE COACH'S OWN JOURNEY:\n${coachLines.join('\n')}`);
   if (noteLines.length) sections.push(`HAND-WRITTEN SEASON NOTES:\n${noteLines.join('\n')}`);
   if (allTime) {
@@ -293,12 +295,18 @@ export async function askHistorian(dynastyId: string, question: string): Promise
   const boxScores = buildBoxScoreMemory(dynastyId, trimmed);
 
   try {
-    const out = await generateJson<{ headline: string; body: string }>(
+    // The summary rides in the prompt; everything else is a lookup away
+    // (archiveTools.ts) — coaches, any player's career, any ranking.
+    const { payload: out } = await generateJsonWithTools<{ headline: string; body: string }>(
       HISTORIAN_SYSTEM,
-      `QUESTION FROM THE OWNER OF THIS DYNASTY:\n${trimmed}\n\n${tube}\n\nTHE ARCHIVE:\n${pack}${boxScores}${realHistoryAnalysisNote(Math.min(...seasons.map((s) => s.seasonYear)))}`,
-      12000, // a long-form article; thinking room is added on top
-      [],
-      'high', // research across the whole archive is where deep thinking pays
+      `QUESTION FROM THE OWNER OF THIS DYNASTY:\n${trimmed}\n\n${tube}\n\nTHE ARCHIVE (summary — your tools reach the rest):\n${pack}${boxScores}${realHistoryAnalysisNote(Math.min(...seasons.map((s) => s.seasonYear)))}`,
+      ARCHIVE_TOOLS,
+      (name, input) => runArchiveTool(dynastyId, name, input),
+      {
+        maxTokens: 12000, // a long-form article; thinking room is added on top
+        effort: 'high', // research across the whole archive is where deep thinking pays
+        maxRounds: 12,
+      },
     );
     if (!out.headline || !out.body) throw new NetClaudeError('Malformed article.');
     // Cross-season answers hang off the newest season row purely because the

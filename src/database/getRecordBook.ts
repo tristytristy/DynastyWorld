@@ -279,13 +279,21 @@ function ranked<T>(rows: T[], value: (r: T) => number, ascending: boolean, limit
 const latest = (games: GamePerformance[]) => games.reduce((a, b) => (b.seasonYear > a.seasonYear || (b.seasonYear === a.seasonYear && b.week > a.week) ? b : a));
 const teamsOf = (games: GamePerformance[]) => [...new Set(games.map((g) => g.team))].join(' / ');
 
-function playerCategories(perfs: GamePerformance[], currentYear: number | null, seasonIdByYear: Map<number, number>, limit: number): RecordCategory[] {
+function playerCategories(
+  perfs: GamePerformance[],
+  currentYear: number | null,
+  seasonIdByYear: Map<number, number>,
+  limit: number,
+  only?: { scope: PlayerScope; key: string },
+): RecordCategory[] {
   const out: RecordCategory[] = [];
   const seasons = groupBy(perfs, (p) => `${playerKey(p)}|${p.seasonYear}`);
   const careers = groupBy(perfs, playerKey);
   for (const scope of ['game', 'season', 'career'] as PlayerScope[]) {
+    if (only && only.scope !== scope) continue;
     for (const stat of PLAYER_STATS) {
       if (stat.gameOnly && scope !== 'game') continue;
+      if (only && only.key !== stat.key) continue;
       let entries: RecordEntry[];
       if (scope === 'game') {
         entries = ranked(perfs, stat.f, false, limit).map(({ row: p, rank, value }) => ({
@@ -348,9 +356,10 @@ const record = (s: TeamSeason) => {
   return `${w}-${l}`;
 };
 
-function teamCategories(teamGames: TeamGame[], currentYear: number | null, limit: number): RecordCategory[] {
+function teamCategories(teamGames: TeamGame[], currentYear: number | null, limit: number, onlyKey?: string): RecordCategory[] {
   const out: RecordCategory[] = [];
   for (const stat of TEAM_GAME_STATS) {
+    if (onlyKey && onlyKey !== stat.key) continue;
     const rows = teamGames.filter((g) => stat.qualifies?.(g) ?? true);
     out.push({
       key: `teamGame:${stat.key}`,
@@ -374,6 +383,7 @@ function teamCategories(teamGames: TeamGame[], currentYear: number | null, limit
   }
   const seasons = teamSeasonsOf(teamGames);
   for (const stat of TEAM_SEASON_STATS) {
+    if (onlyKey && onlyKey !== stat.key) continue;
     const rows = seasons.filter((s) => stat.qualifies?.(s) ?? true);
     out.push({
       key: `teamSeason:${stat.key}`,
@@ -650,4 +660,44 @@ export function recordBookText(dynastyId: string, perCategory = 3, team: string 
 /** Does this text ask about records / all-time bests? */
 export function asksAboutRecords(text: string): boolean {
   return /\brecords?\b|all[- ]time|\bever\b|in (dynasty|program|school) history|\bmost .{0,40} (in a|single|season|career|game)|\bhighest\b|\bbest (single|season|game|career)/i.test(text);
+}
+
+/* ─────────────────────────── one leaderboard, any cut ─────────────────────────── */
+
+/** Every stat key a leaderboard can rank, for tool schemas and validation. */
+export const LEADERBOARD_STATS = {
+  player: PLAYER_STATS.map((s) => s.key),
+  team: [...TEAM_GAME_STATS.map((s) => s.key), ...TEAM_SEASON_STATS.map((s) => s.key)],
+};
+
+export type LeaderboardScope = 'game' | 'season' | 'career' | 'teamGame' | 'teamSeason';
+
+/**
+ * One ranked list cut any way — a stat, a scope, optionally one season and/or
+ * one program, up to 50 deep. The Historian's "who led the nation in sacks in
+ * 2031?" or "UTSA's top 25 career rushers", answered from every box score
+ * instead of a top-five table.
+ */
+export function statLeaders(
+  dynastyId: string,
+  opts: { stat: string; scope: LeaderboardScope; year?: number | null; team?: string | null; limit?: number },
+): RecordCategory | null {
+  const archive = loadArchive(dynastyId);
+  const limit = Math.max(1, Math.min(50, Math.round(opts.limit ?? 15)));
+  const year = opts.year ?? null;
+  const team = opts.team ?? null;
+  const currentYear = archive.years.length ? archive.years[archive.years.length - 1] : null;
+  const perfs = archive.perfs.filter((p) => (year === null || p.seasonYear === year) && (team === null || p.team === team));
+  const teamGames = archive.teamGames.filter((g) => (year === null || g.seasonYear === year) && (team === null || g.team === team));
+  const cats =
+    opts.scope === 'teamGame' || opts.scope === 'teamSeason'
+      ? teamCategories(teamGames, currentYear, limit, opts.stat).filter((c) => c.scope === opts.scope)
+      : playerCategories(perfs, currentYear, archive.seasonIdByYear, limit, { scope: opts.scope, key: opts.stat });
+  return cats[0] ?? null;
+}
+
+/** Years with box scores, and the team names that appear in them (for validating tool input). */
+export function archiveIndex(dynastyId: string): { years: number[]; teams: string[] } {
+  const archive = loadArchive(dynastyId);
+  return { years: archive.years, teams: [...new Set(archive.teamGames.map((g) => g.team))].sort((a, b) => a.localeCompare(b)) };
 }

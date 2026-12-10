@@ -137,3 +137,121 @@ export async function generateJson<T>(
     throw new NetClaudeError(err instanceof Error ? err.message : 'Claude request failed.');
   }
 }
+
+export interface ToolRunResult {
+  content: string;
+  isError: boolean;
+}
+
+export interface ResearchOutcome<T> {
+  payload: T;
+  /** Lookups the model made, in order: "coach_career {name: …}". */
+  lookups: string[];
+}
+
+/**
+ * generateJson with RESEARCH TOOLS (user report, 2026-12-10 — the Historian
+ * kept saying the archive "doesn't record" things it does). The model may
+ * call `tools` as many times as it needs (up to `maxRounds` turns of calls),
+ * then writes the same bare-JSON payload generateJson returns.
+ *
+ * Manual loop on the streaming beta endpoint, so refusal fallbacks and
+ * adaptive thinking carry over. Rules the model requires, kept here:
+ *  - every assistant turn goes back VERBATIM (thinking blocks included) —
+ *    the conversation is append-only, never edited;
+ *  - all of one turn's tool results return in ONE user message;
+ *  - tool inputs are validated by the caller's runTool (eager input
+ *    streaming means the server doesn't), and a turn cut off at max_tokens
+ *    or refused never has its tools run.
+ * Top-level cache_control caches the growing prefix, so each research turn
+ * re-reads the archive pack from cache instead of paying for it again.
+ */
+export async function generateJsonWithTools<T>(
+  system: string,
+  user: string,
+  tools: Anthropic.Beta.Messages.BetaTool[],
+  runTool: (name: string, input: unknown) => ToolRunResult,
+  opts: { maxTokens?: number; effort?: NetEffort; maxRounds?: number } = {},
+): Promise<ResearchOutcome<T>> {
+  const apiKey = getApiKey();
+  if (!apiKey) throw new NetClaudeError('No API key configured.');
+  const client = new Anthropic({ apiKey, timeout: 180_000, maxRetries: 1 });
+  const budget = Math.min(MAX_REQUEST_TOKENS, (opts.maxTokens ?? 4000) + THINKING_HEADROOM);
+  const maxRounds = opts.maxRounds ?? 12;
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: user }];
+  const lookups: string[] = [];
+  let rounds = 0;
+  let transientRetries = 0;
+
+  try {
+    for (;;) {
+      const finalTurn = rounds >= maxRounds;
+      let message: Anthropic.Beta.Messages.BetaMessage;
+      try {
+        const stream = client.beta.messages.stream({
+          model: MODEL,
+          betas: [FALLBACK_BETA],
+          fallbacks: 'default',
+          max_tokens: budget,
+          thinking: { type: 'adaptive' },
+          output_config: { effort: opts.effort ?? 'medium' },
+          cache_control: { type: 'ephemeral' },
+          system,
+          tools,
+          // Out of research turns: still declared (the history references
+          // them), but no more calls — write the answer.
+          ...(finalTurn ? { tool_choice: { type: 'none' as const } } : {}),
+          messages,
+        });
+        message = await stream.finalMessage();
+        transientRetries = 0;
+      } catch (err) {
+        // A tool input the SDK couldn't parse at all, or a dropped stream:
+        // re-issue the same turn (capped). Real API errors surface.
+        if (err instanceof Anthropic.APIError || transientRetries++ >= 2) throw err;
+        continue;
+      }
+
+      if (message.stop_reason === 'refusal') {
+        throw new NetClaudeError('Claude declined this request (a safety filter flagged it) — try rewording it.');
+      }
+      if (message.stop_reason === 'pause_turn') {
+        messages.push({ role: 'assistant', content: message.content });
+        continue;
+      }
+
+      const calls = message.content.filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === 'tool_use');
+      if (calls.length && message.stop_reason !== 'max_tokens') {
+        messages.push({ role: 'assistant', content: message.content });
+        const results: Anthropic.Beta.Messages.BetaContentBlockParam[] = calls.map((call) => {
+          lookups.push(`${call.name} ${JSON.stringify(call.input)}`);
+          const r = runTool(call.name, call.input);
+          return { type: 'tool_result', tool_use_id: call.id, content: r.content, is_error: r.isError };
+        });
+        rounds += 1;
+        if (rounds >= maxRounds) {
+          results.push({ type: 'text', text: 'Research time is up: write the final JSON answer now from what you have found.' });
+        }
+        messages.push({ role: 'user', content: results });
+        continue;
+      }
+
+      const text = message.content
+        .filter((b): b is Anthropic.Beta.Messages.BetaTextBlock => b.type === 'text')
+        .map((b) => b.text)
+        .join('');
+      const payload = parseJsonPayload<T>(text);
+      if (!payload) {
+        const why =
+          message.stop_reason === 'max_tokens'
+            ? 'it ran out of room before finishing'
+            : `stop reason: ${message.stop_reason ?? 'unknown'}`;
+        throw new NetClaudeError(`Model output contained no JSON (${why}).`);
+      }
+      return { payload, lookups };
+    }
+  } catch (err) {
+    if (err instanceof NetClaudeError) throw err;
+    throw new NetClaudeError(err instanceof Error ? err.message : 'Claude request failed.');
+  }
+}

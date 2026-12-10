@@ -122,7 +122,7 @@ export function NetHistorian() {
         />
         <div className="mt-2 flex items-center justify-between gap-3">
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            Deep questions get deep answers — a full research pass can take a minute.
+            Deep questions get deep answers. The Historian looks up coaches, careers and stats as it writes, so a big question can take a few minutes.
           </p>
           <button
             onClick={() => void ask()}
