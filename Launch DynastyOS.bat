@@ -21,9 +21,18 @@ del "%READY_FLAG%" >nul 2>&1
 set "LOGFILE=%TEMP%\dynastyos-launch.log"
 del "%LOGFILE%" >nul 2>&1
 
-if not exist "node_modules" (
+REM Also reinstall whenever package-lock.json changed since the last install
+REM (a pulled update that added a package) - an existing node_modules alone
+REM would skip it and the build would fail on the missing package.
+set "NEED_INSTALL="
+if not exist "node_modules" set "NEED_INSTALL=1"
+if not defined NEED_INSTALL (
+  fc /b "package-lock.json" "node_modules\.dynastyos-installed-lock" >nul 2>&1 || set "NEED_INSTALL=1"
+)
+if defined NEED_INSTALL (
   call npm install >>"%LOGFILE%" 2>&1
   if errorlevel 1 goto :failed
+  copy /y "package-lock.json" "node_modules\.dynastyos-installed-lock" >nul
 )
 
 rem Skip the rebuild when nothing under src/ or the build config has changed

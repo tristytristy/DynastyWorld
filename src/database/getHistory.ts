@@ -1,4 +1,5 @@
 import { CFP_ROUND_NAMES } from '../shared/cfpBowls';
+import { readYearRowPostseason } from '../shared/yearRowPostseason';
 import { displayRank } from '../shared/pollRank';
 import { listManualSeasons } from './manualSeasons';
 import { getGameHistorySeasons } from './gameHistorySeasons';
@@ -200,10 +201,12 @@ export function getHistory(dynastyId: string): ProgramHistoryOverview | undefine
     conferenceChampion: g.wonConferenceChampionship,
     conferenceChampionName: g.conferenceName || null,
     nationalChampion: g.nationalResult === 'Win',
-    playoffAppearance: Boolean(g.firstRoundResult || g.quarterFinalResult || g.semiFinalResult || g.nationalResult),
+    // The save's "first round" slot also holds ordinary bowls (see
+    // shared/yearRowPostseason.ts) — only a provable CFP trip counts.
+    playoffAppearance: readYearRowPostseason(g).playoff === true,
     bowlAppearance: null,
     bowlAssetName: null,
-    postseasonSummary: null,
+    postseasonSummary: readYearRowPostseason(g).label,
   }));
 
   const manualSeasonEntries: ProgramHistorySeasonEntry[] = listManualSeasons(dynastyId).map((m) => ({
@@ -359,15 +362,18 @@ export function getHistory(dynastyId: string): ProgramHistoryOverview | undefine
     const conferenceChampion =
       conferenceChampionship.some((entry) => entry.winningTeamName === userTeam.displayName) ||
       (yearRow?.wonConferenceChampionship ?? false);
-    const playoffAppearance =
-      postseasonGames.some(isPlayoffGame) ||
-      Boolean(
-        yearRow &&
-          (yearRow.firstRoundResult ||
-            yearRow.quarterFinalResult ||
-            yearRow.semiFinalResult ||
-            yearRow.nationalResult),
-      );
+    /*
+      The played postseason games decide when the schedule has them — a bowl
+      is not a playoff trip. Without them (a capture frozen before the bowls),
+      the year-row decides, read through readYearRowPostseason: its "first
+      round" slot holds ordinary bowls too, so a lone first-round result only
+      counts when it provably was the CFP.
+    */
+    const playoffAppearance = postseasonGames.length
+      ? postseasonGames.some(isPlayoffGame)
+      : yearRow
+        ? readYearRowPostseason(yearRow).playoff === true
+        : false;
 
     if (conferenceChampion) {
       dynastyConferenceTitles++;

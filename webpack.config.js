@@ -64,6 +64,11 @@ const mainConfig = {
   externals: {
     'sql.js': 'commonjs sql.js',
     'madden-franchise': 'commonjs madden-franchise',
+    // Optional native speed-ups of `ws` (pulled in by @google/genai). ws
+    // requires them inside try/catch and runs fine without; left external so
+    // webpack stops warning that it can't find packages nobody installed.
+    bufferutil: 'commonjs bufferutil',
+    'utf-8-validate': 'commonjs utf-8-validate',
   },
   node: {
     __dirname: false,
